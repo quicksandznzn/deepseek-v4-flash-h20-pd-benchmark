@@ -1,0 +1,4750 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeepSeek-V4-Flash-0731 on 8×H20：单服务 TP8 与 PD 分离 (4P+4D) 性能基准评测</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --ink: rgb(8, 12, 38);
+      --ink-dim: rgba(8, 12, 38, 0.62);
+      --border: rgba(8, 12, 38, 0.11);
+      --orange: #ea6a10;
+
+      /* Scoped editorial blog palette (LMSYS style) */
+      --post-ink: #141413;
+      --post-text: #2b2a27;
+      --post-muted: #6e6c66;
+      --post-faint: rgba(20, 20, 19, 0.07);
+      --post-rule: rgba(20, 20, 19, 0.13);
+      --post-surface: #f7f6f3;
+      --post-accent: #c4520a;
+      --post-accent-soft: rgba(234, 106, 16, 0.42);
+
+      /* Chart series colors (clean publication palette) */
+      --series-single: #8e94a0;
+      --series-pd: #2563eb;
+      --series-prefill: #0d9488;
+      --series-decode: #6366f1;
+      --series-good: #059669;
+      --series-bad: #c2410c;
+
+      /* Spacing scale */
+      --s1: 4px;
+      --s2: 8px;
+      --s3: 12px;
+      --s4: 16px;
+      --s5: 24px;
+      --s6: 32px;
+      --s7: 40px;
+      --s8: 56px;
+      --s9: 72px;
+
+      /* Typography & fluid measure */
+      --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      --fs: clamp(0.97rem, 0.85rem + 0.22vw, 1.04rem);
+      --measure: calc(var(--fs) * 45);
+      --fig: calc(var(--fs) * 44);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--post-text);
+      font-family: var(--font-sans);
+      font-size: var(--fs);
+      border-top: 3px solid rgba(220, 140, 130, 0.45);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Fixed Glassmorphic Top Navbar */
+    .site-nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      height: 70px;
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--post-faint);
+    }
+    .site-nav-inner {
+      max-width: 1280px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .site-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--post-ink);
+      text-decoration: none;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .site-brand-mark {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--post-accent);
+      display: inline-block;
+    }
+    .site-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+    }
+    .site-nav-links a {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--post-muted);
+      text-decoration: none;
+      transition: color 0.15s;
+      white-space: nowrap;
+    }
+    .site-nav-links a:hover { color: var(--post-ink); }
+
+    /* Two-Column Editorial Grid */
+    .blog-post {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 112px 40px 128px;
+    }
+    .blog-post-layout {
+      display: grid;
+      grid-template-columns: 208px minmax(0, 1fr);
+      column-gap: 72px;
+      align-items: start;
+    }
+
+    /* Sticky Left TOC */
+    .blog-toc {
+      position: sticky;
+      top: 108px;
+      max-height: calc(100vh - 132px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    .blog-toc::-webkit-scrollbar { display: none; }
+    .toc-back {
+      display: inline-block;
+      font-size: 13px;
+      color: var(--post-muted);
+      text-decoration: none;
+      margin-bottom: var(--s6);
+      transition: color 0.15s;
+    }
+    .toc-back:hover { color: var(--post-accent); }
+    .toc-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--post-muted);
+      margin-bottom: var(--s3);
+    }
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .toc-list li { margin: 0; }
+    .toc-link {
+      position: relative;
+      display: block;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--post-muted);
+      text-decoration: none;
+      padding: 5px 0 5px 14px;
+      transition: color 0.15s;
+    }
+    .toc-link.is-sub { padding-left: 26px; font-size: 12.5px; }
+    .toc-link:hover { color: var(--post-ink); }
+    .toc-link.is-active {
+      color: var(--post-ink);
+      font-weight: 500;
+    }
+    .toc-link.is-active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 11px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--post-accent);
+    }
+
+    /* Mobile TOC */
+    .toc-mobile {
+      display: none;
+      margin: 0 0 var(--s6);
+      border-top: 1px solid var(--post-rule);
+      border-bottom: 1px solid var(--post-rule);
+    }
+    .toc-mobile summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--post-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toc-mobile summary::-webkit-details-marker { display: none; }
+    .toc-mobile summary::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid var(--post-muted);
+      border-bottom: 1.5px solid var(--post-muted);
+      transform: rotate(-45deg);
+      transition: transform 0.15s;
+    }
+    .toc-mobile[open] summary::after { transform: rotate(45deg); }
+    .toc-mobile ul {
+      list-style: none;
+      margin: 0;
+      padding: 0 0 14px;
+    }
+    .toc-mobile a {
+      display: block;
+      font-size: 13.5px;
+      color: var(--post-muted);
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .toc-mobile a:hover { color: var(--post-accent); }
+
+    /* Article Column */
+    .post-article {
+      min-width: 0;
+      max-width: var(--measure);
+    }
+
+    /* Post Header */
+    .post-header {
+      margin-bottom: var(--s7);
+    }
+    .post-header::after {
+      content: "";
+      display: block;
+      margin-top: var(--s6);
+      border-bottom: 1px solid var(--post-rule);
+    }
+    .blog-post-title {
+      margin: 0 0 var(--s4);
+      font-size: clamp(1.65rem, 1.05rem + 1.15vw, 2.15rem);
+      font-weight: 600;
+      line-height: 1.22;
+      letter-spacing: -0.021em;
+      color: var(--post-ink);
+      text-wrap: balance;
+    }
+    .blog-post-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 18px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--post-muted);
+    }
+    .post-author {
+      flex-basis: 100%;
+      color: var(--post-text);
+      font-weight: 500;
+    }
+
+    /* Prose Typography */
+    .post-prose {
+      line-height: 1.72;
+      letter-spacing: -0.004em;
+      color: var(--post-text);
+      text-wrap: pretty;
+    }
+    .post-prose p {
+      margin: 0 0 var(--s5);
+    }
+    .post-prose strong {
+      font-weight: 600;
+      color: var(--post-ink);
+    }
+    .post-prose a {
+      color: var(--post-ink);
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-decoration-color: var(--post-accent-soft);
+      text-underline-offset: 0.22em;
+      transition: color 0.15s, text-decoration-color 0.15s;
+    }
+    .post-prose a:hover {
+      color: var(--post-accent);
+      text-decoration-color: currentColor;
+    }
+    .post-prose h2 {
+      font-size: 1.28em;
+      font-weight: 600;
+      line-height: 1.32;
+      letter-spacing: -0.016em;
+      color: var(--post-ink);
+      margin: var(--s8) 0 var(--s4);
+      scroll-margin-top: 96px;
+    }
+    .post-prose h3 {
+      font-size: 1.05em;
+      font-weight: 600;
+      line-height: 1.4;
+      letter-spacing: -0.01em;
+      color: var(--post-ink);
+      margin: var(--s7) 0 var(--s3);
+      scroll-margin-top: 96px;
+    }
+    .post-prose h4 {
+      font-size: 0.94em;
+      font-weight: 600;
+      line-height: 1.45;
+      color: var(--post-ink);
+      margin: var(--s5) 0 var(--s2);
+    }
+    .post-prose ul, .post-prose ol {
+      margin: 0 0 var(--s5);
+      padding-left: 22px;
+    }
+    .post-prose li {
+      margin-bottom: 8px;
+    }
+    .post-prose blockquote {
+      margin: var(--s5) 0;
+      padding: 2px 0 2px var(--s5);
+      border-left: 1.5px solid rgba(20, 20, 19, 0.28);
+      color: #4d4b46;
+    }
+    .post-prose blockquote p:last-child { margin-bottom: 0; }
+    .post-prose hr {
+      border: 0;
+      border-top: 1px solid var(--post-rule);
+      margin: var(--s8) 0;
+    }
+
+    /* Inline Code & Code Blocks */
+    .post-prose code {
+      font-family: var(--font-mono);
+      font-size: 0.82em;
+      background: var(--post-surface);
+      color: var(--post-ink);
+      padding: 0.12em 0.36em;
+      border-radius: 4px;
+      font-variant-ligatures: none;
+    }
+    .code-block {
+      position: relative;
+      margin: var(--s4) 0 var(--s5);
+    }
+    .code-block pre {
+      margin: 0;
+      background: var(--post-surface);
+      border: 0;
+      border-radius: 6px;
+      padding: 16px 52px 16px 22px;
+      overflow-x: auto;
+    }
+    .code-block pre code {
+      background: transparent;
+      padding: 0;
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: #24292f;
+      display: block;
+    }
+    .code-copy {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--post-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.15s, background 0.15s, color 0.15s;
+    }
+    .code-block:hover .code-copy,
+    .code-copy:focus-visible,
+    .code-copy.copied {
+      opacity: 1;
+    }
+    .code-copy:hover {
+      background: rgba(20, 20, 19, 0.06);
+      color: var(--post-ink);
+    }
+    .code-copy.copied { color: var(--orange); }
+
+    /* Minimalist Booktabs Tables (LMSYS signature style) */
+    .table-wrap {
+      margin: var(--s5) 0 var(--s6);
+      overflow-x: auto;
+      background:
+        linear-gradient(to right, #fff 30%, rgba(255, 255, 255, 0)),
+        linear-gradient(to right, rgba(255, 255, 255, 0), #fff 70%) 0 100%,
+        radial-gradient(farthest-side at 0 50%, rgba(20, 20, 19, 0.08), rgba(20, 20, 19, 0)),
+        radial-gradient(farthest-side at 100% 50%, rgba(20, 20, 19, 0.08), rgba(20, 20, 19, 0)) 0 100%;
+      background-repeat: no-repeat;
+      background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+      background-position: left center, right center, left center, right center;
+      background-attachment: local, local, scroll, scroll;
+    }
+    .table-wrap.is-wide {
+      width: min(920px, calc(100vw - 340px));
+    }
+    @media (max-width: 1199px) {
+      .table-wrap.is-wide { width: 100%; }
+    }
+    .table-wrap.is-compact table {
+      width: auto;
+      min-width: min(100%, 460px);
+    }
+    .table-wrap.is-compact th,
+    .table-wrap.is-compact td {
+      padding-right: 36px;
+    }
+    table.booktabs {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--post-text);
+    }
+    table.booktabs thead th {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--post-ink);
+      text-align: left;
+      vertical-align: bottom;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--post-rule);
+      white-space: nowrap;
+    }
+    table.booktabs tbody td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--post-faint);
+      vertical-align: top;
+    }
+    table.booktabs tbody tr:last-child td {
+      border-bottom: 1px solid var(--post-rule);
+    }
+    table.booktabs th:first-child,
+    table.booktabs td:first-child { padding-left: 0; }
+    table.booktabs th:last-child,
+    table.booktabs td:last-child { padding-right: 0; }
+    table.booktabs .num {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    table.booktabs th.sortable {
+      cursor: pointer;
+      user-select: none;
+    }
+    table.booktabs th.sortable:hover { color: var(--post-accent); }
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .delta-pos { color: var(--series-good); font-weight: 500; font-size: 12px; }
+    .delta-neg { color: var(--series-bad); font-weight: 500; font-size: 12px; }
+    .delta-neu { color: var(--post-muted); font-size: 12px; }
+
+    /* Figures & Clean Editorial Charts */
+    figure.post-fig {
+      margin: var(--s7) 0;
+      padding: 0;
+    }
+    .fig-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .fig-legend {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      font-size: 12.5px;
+      color: var(--post-muted);
+    }
+    .fig-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .fig-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .fig-controls {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+    .tab-pill {
+      appearance: none;
+      border: 1px solid var(--post-rule);
+      background: transparent;
+      color: var(--post-muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    .tab-pill:hover {
+      color: var(--post-ink);
+      border-color: rgba(20, 20, 19, 0.28);
+    }
+    .tab-pill.active {
+      background: var(--post-ink);
+      border-color: var(--post-ink);
+      color: #ffffff;
+    }
+    .fig-frame {
+      background: #ffffff;
+      border: 1px solid var(--post-faint);
+      border-radius: 6px;
+      padding: 16px 14px 10px;
+    }
+    .fig-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+    figcaption.post-caption {
+      margin-top: 12px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--post-muted);
+      text-align: center;
+    }
+    figcaption.post-caption strong {
+      color: var(--post-text);
+      font-weight: 600;
+    }
+
+    /* Minimal Heatmap inside Figure */
+    table.hm-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 5px;
+      font-size: 12.5px;
+    }
+    table.hm-table th {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--post-muted);
+      padding: 4px 6px;
+      text-align: center;
+    }
+    table.hm-table th.hm-row {
+      text-align: left;
+      color: var(--post-ink);
+      font-family: var(--font-mono);
+      width: 112px;
+    }
+    table.hm-table td {
+      border-radius: 5px;
+      padding: 9px 6px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid transparent;
+    }
+    .hm-val {
+      font-weight: 600;
+      font-size: 13.5px;
+      line-height: 1.2;
+    }
+    .hm-sub {
+      font-size: 11px;
+      opacity: 0.78;
+      margin-top: 2px;
+    }
+    .hm-empty {
+      background: var(--post-surface);
+      color: var(--post-muted);
+      font-size: 11.5px;
+    }
+
+    /* Timeline Diagram (Section 2) */
+    .timeline-row {
+      margin-bottom: 14px;
+    }
+    .timeline-row:last-child { margin-bottom: 0; }
+    .timeline-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .timeline-track {
+      height: 28px;
+      border-radius: 4px;
+      background: var(--post-surface);
+      display: flex;
+      overflow: hidden;
+      border: 1px solid var(--post-faint);
+    }
+    .timeline-seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      padding: 0 8px;
+    }
+    .timeline-note {
+      font-size: 12px;
+      color: var(--post-muted);
+      margin-top: 5px;
+    }
+
+    /* Side-by-side Two-Up Figure (LMSYS .is-group style) */
+    .fig-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 720px) {
+      .fig-group { grid-template-columns: 1fr; }
+    }
+
+    /* Collapsible Accordions (Exact LMSYS <details> style) */
+    details.repro-details {
+      border-top: 1px solid var(--post-rule);
+      margin: 0;
+    }
+    details.repro-details:last-of-type {
+      border-bottom: 1px solid var(--post-rule);
+      margin-bottom: var(--s6);
+    }
+    details.repro-details > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 13px 0;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--post-ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    details.repro-details > summary::-webkit-details-marker { display: none; }
+    details.repro-details > summary::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid var(--post-muted);
+      border-bottom: 1.5px solid var(--post-muted);
+      transform: rotate(-45deg);
+      transition: transform 0.16s ease;
+      margin-right: 4px;
+    }
+    details.repro-details[open] > summary::after {
+      transform: rotate(45deg);
+    }
+    details.repro-details > summary:hover { color: var(--post-accent); }
+    details.repro-details .details-body {
+      padding: 0 0 16px;
+    }
+
+    /* Appendix Filter Controls */
+    .appendix-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .appendix-search {
+      border: 1px solid var(--post-rule);
+      background: var(--post-surface);
+      color: var(--post-ink);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      width: 200px;
+      outline: none;
+    }
+    .appendix-search:focus {
+      border-color: var(--post-accent);
+      background: #ffffff;
+    }
+
+    /* Subtle inline glossary term */
+    abbr.term {
+      text-decoration: none;
+      border-bottom: 1px dotted rgba(20, 20, 19, 0.36);
+      cursor: help;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    abbr.term:hover,
+    abbr.term:focus-visible {
+      border-bottom-color: var(--post-accent);
+      color: var(--post-ink);
+      outline: none;
+    }
+
+    /* Floating Chart Tooltip */
+    .chart-tip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 200;
+      background: #141413;
+      color: #ffffff;
+      padding: 8px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.5;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      opacity: 0;
+      transition: opacity 0.1s ease;
+      max-width: 270px;
+    }
+    .chart-tip.visible { opacity: 1; }
+    .chart-tip-hdr {
+      font-weight: 600;
+      margin-bottom: 3px;
+      padding-bottom: 3px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .chart-tip-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    /* Responsive Breakpoint matching LMSYS (1099px) */
+    @media (max-width: 1099px) {
+      .site-nav-inner { padding: 0 24px; }
+      .site-nav-links { display: none; }
+      .blog-post {
+        max-width: calc(var(--measure) + 64px);
+        padding: 100px 28px 96px;
+      }
+      .blog-post-layout {
+        grid-template-columns: 1fr;
+        column-gap: 0;
+      }
+      .blog-toc { display: none; }
+      .toc-mobile { display: block; }
+    }
+
+    /* Print / PDF */
+    @media print {
+      body { border-top: none; }
+      abbr.term { border-bottom: none; }
+      .site-nav, .blog-toc, .toc-mobile, .fig-controls, .appendix-tools, .code-copy { display: none !important; }
+      .blog-post { max-width: 100%; padding: 0; }
+      .blog-post-layout { display: block; }
+      .post-article { max-width: 100%; }
+      figure.post-fig, .table-wrap { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="site-nav" aria-label="主导航">
+    <div class="site-nav-inner">
+      <a class="site-brand" href="#top">
+        <span class="site-brand-mark"></span>
+        <span>Model Serving Benchmarks</span>
+      </a>
+      <div class="site-nav-links">
+        <a href="#overview">Overview</a>
+        <a href="#setup">Setup</a>
+        <a href="#sec-scaling">Scaling</a>
+        <a href="#sec-mixed">Mixed Load</a>
+        <a href="#sec-gpu">4P vs 4D</a>
+        <a href="#sec-tuned">PD Tuned</a>
+        <a href="#sec-appendix">Full Data</a>
+        <a href="#sec-repro">Reproduction</a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="blog-post" id="top">
+    <div class="blog-post-layout">
+      <!-- Left Sticky TOC (LMSYS style) -->
+      <aside class="blog-toc" aria-label="文章目录">
+        <a class="toc-back" href="#top">‹ 回到顶部</a>
+        <div class="toc-label">On this page</div>
+        <ul class="toc-list" id="tocList">
+          <li><a class="toc-link is-active" href="#overview">Overview</a></li>
+          <li><a class="toc-link" href="#setup">Setup</a></li>
+          <li><a class="toc-link" href="#sec-scaling">1. 长度与并发拐点</a></li>
+          <li><a class="toc-link is-sub" href="#sec-heatmap">收益热力矩阵</a></li>
+          <li><a class="toc-link" href="#sec-ttft">2. 闭环 TTFT 队列重分布</a></li>
+          <li><a class="toc-link" href="#sec-mixed">3. 混合负载与短请求隔离</a></li>
+          <li><a class="toc-link" href="#sec-cache">4. Prefix Cache 与 DSPARK</a></li>
+          <li><a class="toc-link" href="#sec-gpu">5. 4P/4D 利用率与 Mooncake</a></li>
+          <li><a class="toc-link" href="#sec-tuned">6. PD 调优与 c=32 补测</a></li>
+          <li><a class="toc-link" href="#sec-appendix">7. 全部 35 组基线数据</a></li>
+          <li><a class="toc-link" href="#sec-repro">Reproduction</a></li>
+          <li><a class="toc-link" href="#sec-refs">References</a></li>
+        </ul>
+      </aside>
+
+      <!-- Main Editorial Article -->
+      <article class="post-article">
+        <header class="post-header">
+          <h1 class="blog-post-title">DeepSeek-V4-Flash-0731 on 8×H20：Single TP8 vs. PD Disaggregation (4P+4D)</h1>
+          <div class="blog-post-meta">
+            <span class="post-author">8 × NVIDIA H20 (95.6 GiB · NV18 Full Mesh) · SGLang 1.0.0 · Mooncake NVLink</span>
+            <span>December 16, 2026</span>
+            <span>35/35 Baseline + 19/19 High-Concurrency · 0 Failures</span>
+          </div>
+        </header>
+
+        <details class="toc-mobile">
+          <summary>On this page</summary>
+          <ul>
+            <li><a href="#overview">Overview</a></li>
+            <li><a href="#setup">Setup</a></li>
+            <li><a href="#sec-scaling">1. 长度与并发拐点</a></li>
+            <li><a href="#sec-ttft">2. 闭环 TTFT 队列重分布</a></li>
+            <li><a href="#sec-mixed">3. 混合负载与短请求隔离</a></li>
+            <li><a href="#sec-cache">4. Prefix Cache 与 DSPARK</a></li>
+            <li><a href="#sec-gpu">5. 4P/4D 利用率与 Mooncake</a></li>
+            <li><a href="#sec-tuned">6. PD 调优与 c=32 补测</a></li>
+            <li><a href="#sec-appendix">7. 全部 35 组基线数据</a></li>
+            <li><a href="#sec-repro">Reproduction</a></li>
+            <li><a href="#sec-refs">References</a></li>
+          </ul>
+        </details>
+
+        <div class="post-prose">
+          <!-- OVERVIEW -->
+          <h2 id="overview" style="margin-top: 0;">Overview</h2>
+          <p>
+            本文参考蚂蚁国际 AI Infra 团队在 LMSYS 博客发表的单机 PD 分离实践（<a href="https://www.lmsys.org/blog/2026-11-19-deepseek-v41-h20" target="_blank" rel="noopener noreferrer"><em>Optimizing DeepSeek-V4.1-Flash PD &amp; Colocate Serving on H20-3e</em></a>），在单台 <strong>8 × NVIDIA H20（95.6 GiB · 全互联 NV18 NVSwitch）</strong> 上基于 <strong>SGLang 1.0.0</strong>（<code>sha256:e21b6336…b1b4d</code>）复现了 <strong>4P + 4D PD 分离架构</strong>（4P Context Parallel <code>interleave</code> + 4D Attention DP4 + TP-MoE + Mooncake <code>INTRA_NODE_NVLINK</code> + <code>sgl-router</code>），并在同一硬件与确定性随机种子下，针对 <strong><code>DeepSeek-V4-Flash-0731</code></strong> 对比了 <strong>Single TP8</strong> 与 <strong>PD (4P+4D)</strong> 的全长度与高并发表现（注：原博客采用 141 GB H20-3e 运行 <code>V4.1-Flash</code>；96 GB H20 在 TP4 下显存不足以容纳 <code>V4.1-Flash</code> 权重 + KV Cache，而 <code>V4-Flash-0731</code> 可完整支持至 250K 上下文与 <code>c=32</code>）。
+          </p>
+          <ul>
+            <li><strong>基线对齐（35/35 零失败，<code>max-running-requests=12</code>）：</strong>短输入低并发（<code>512–4K, c≤6</code>）与纯 Decode（<code>1K→2K, c≤12</code>）下，TP8 凭借 8 卡聚合带宽单路 TPOT 快 <strong>~1.9×</strong>、输出吞吐高 <strong>19%–47%</strong>；从 <code>4K c=12</code>、<code>≥32K c≥3</code> 及 <code>shared-c12</code> 起全面倒向 PD——TPOT P50 降 <strong>83%–97.1%</strong>（<code>255.5 → 9.8 ms</code>），ITL P99 从数秒压至 <strong>~20 ms</strong>，<code>128K–250K</code> 吞吐提升 <strong>+19.6% 至 +39.3%</strong>，E2E P99 减半。</li>
+            <li><strong>混合负载隔离（开放式 1 / 4 RPS，无客户端并发锁）：</strong>1 RPS 下短请求（<code>&lt;8K</code>）不再被长 Prefill 阻塞，TTFT <strong>-31.9%</strong>、TPOT <strong>-88.2%</strong>、E2E <strong>-60.0%</strong>；4 RPS 总吞吐高 <strong>+17.7%</strong>。</li>
+            <li><strong>PD 调优与高并发补测（19/19 零失败，<code>16K prefill / c=32 / SYS_NICE</code>）：</strong>同并发（<code>c=12</code> / <code>4 RPS</code>）长上下文与混合吞吐再涨 <strong>+5.0% 至 +7.3%</strong>；放宽至 <code>c=32</code> 后，<code>512/4K</code> 突破 <strong>1,370 tok/s</strong>，<code>shared-c32</code> 达 <strong>1,158.7 tok/s</strong>（TPOT <code>3.87 ms</code>），<code>decode-c32</code> 达 <strong>2,516.3 tok/s</strong>（超单服务 <code>c=12</code> 峰值 +39.7%），混合流量下 4P / 4D GPU 利用率维持 <strong>85% vs 80%</strong>。</li>
+          </ul>
+
+          <!-- Figure 1: Executive Summary Chart (LMSYS Hero Summary Style) -->
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-legend">
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-single);"></span>Single TP8 (8 GPUs)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-pd);"></span>PD Disaggregated (4P + 4D)</span>
+              </div>
+              <div class="fig-controls" id="heroChartTabs">
+                <button type="button" class="tab-pill active" data-hero="tpot">TPOT P50 (ms)</button>
+                <button type="button" class="tab-pill" data-hero="out">Output tok/s</button>
+                <button type="button" class="tab-pill" data-hero="e2e99">E2E P99 (s)</button>
+              </div>
+            </div>
+            <div class="fig-frame">
+              <svg id="heroSummaryChart" class="fig-svg" viewBox="0 0 740 310" aria-label="核心代表场景总览对比图"></svg>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 1.</strong> 核心代表场景的 Single TP8 与 PD 分离对比（标注为 PD 相对 Single 的倍率与变化率）。长上下文与混合负载下 PD 彻底消除了 Decode 卡顿，而纯 Decode 密集（<code>decode-c12</code>）由单服务 TP8 领先。
+            </figcaption>
+          </figure>
+
+          <!-- Master Summary Booktabs Table -->
+          <div class="table-wrap">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>典型场景</th>
+                  <th class="num">Out tok/s (S → P)</th>
+                  <th class="num">TPOT P50 ms (S → P)</th>
+                  <th class="num">ITL P99 ms (S → P)</th>
+                  <th class="num">E2E P99 s (S → P)</th>
+                  <th>胜出方案</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono">input-512-c6</td>
+                  <td class="num"><strong>524.7</strong> → 397.3 <span class="delta-neg">(-24.3%)</span></td>
+                  <td class="num">8.95 → <strong>7.51</strong></td>
+                  <td class="num">86.7 → <strong>23.0</strong></td>
+                  <td class="num"><strong>2.32</strong> → 4.27</td>
+                  <td>Single TP8</td>
+                </tr>
+                <tr>
+                  <td class="mono">input-4096-c12</td>
+                  <td class="num">851.1 → <strong>1013.4</strong> <span class="delta-pos">(+19.1%)</span></td>
+                  <td class="num">9.84 → <strong>6.65</strong></td>
+                  <td class="num">104.6 → <strong>26.9</strong></td>
+                  <td class="num">13.62 → <strong>10.25</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">input-32768-c12</td>
+                  <td class="num">175.5 → <strong>180.6</strong> <span class="delta-pos">(+2.9%)</span></td>
+                  <td class="num">45.71 → <strong>3.05</strong></td>
+                  <td class="num">841.6 → <strong>16.6</strong></td>
+                  <td class="num">62.58 → <strong>35.53</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">input-65536-c12</td>
+                  <td class="num">83.6 → <strong>89.3</strong> <span class="delta-pos">(+6.8%)</span></td>
+                  <td class="num">84.66 → <strong>3.09</strong></td>
+                  <td class="num">1904.0 → <strong>16.7</strong></td>
+                  <td class="num">155.63 → <strong>70.72</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">input-131072-c12</td>
+                  <td class="num">35.5 → <strong>42.5</strong> <span class="delta-pos">(+19.6%)</span></td>
+                  <td class="num">255.51 → <strong>9.81</strong></td>
+                  <td class="num">6729.0 → <strong>20.0</strong></td>
+                  <td class="num">308.38 → <strong>147.56</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">input-250000-c6</td>
+                  <td class="num">15.0 → <strong>20.8</strong> <span class="delta-pos">(+38.5%)</span></td>
+                  <td class="num">269.10 → <strong>7.67</strong></td>
+                  <td class="num">5671.0 → <strong>20.0</strong></td>
+                  <td class="num">367.13 → <strong>150.57</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">decode-c12 (1K→2K)</td>
+                  <td class="num"><strong>1801.4</strong> → 1462.5 <span class="delta-neg">(-18.8%)</span></td>
+                  <td class="num"><strong>4.44</strong> → 5.14</td>
+                  <td class="num"><strong>25.4</strong> → 27.2</td>
+                  <td class="num"><strong>20.52</strong> → 23.92</td>
+                  <td>Single TP8</td>
+                </tr>
+                <tr>
+                  <td class="mono">shared-c12 (28K+4K)</td>
+                  <td class="num">780.7 → <strong>968.0</strong> <span class="delta-pos">(+24.0%)</span></td>
+                  <td class="num"><strong>3.47</strong> → 3.67</td>
+                  <td class="num"><strong>19.8</strong> → 21.5</td>
+                  <td class="num">11.98 → <strong>10.10</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">mixed-rps1 (1 RPS)</td>
+                  <td class="num">282.6 → <strong>299.9</strong> <span class="delta-pos">(+6.1%)</span></td>
+                  <td class="num">30.10 → <strong>3.77</strong></td>
+                  <td class="num">773.8 → <strong>18.1</strong></td>
+                  <td class="num">65.60 → <strong>42.99</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+                <tr>
+                  <td class="mono">mixed-rps4 (4 RPS)</td>
+                  <td class="num">357.9 → <strong>421.3</strong> <span class="delta-pos">(+17.7%)</span></td>
+                  <td class="num">26.30 → <strong>4.15</strong></td>
+                  <td class="num">549.0 → <strong>20.1</strong></td>
+                  <td class="num">77.30 → <strong>61.50</strong></td>
+                  <td><strong>PD (4P+4D)</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- MEASUREMENT SETUP -->
+          <h2 id="setup">Setup</h2>
+          <p>
+            两轮基线在同一空闲节点、同镜像（未重拉）下顺序执行；每组用例使用确定性 <code>--seed</code>、1 条 warmup 与 <code>/flush_cache</code>，并同步采集 Prometheus <code>/metrics</code> 与 2s 间隔 <code>nvidia-smi</code> 遥测。
+          </p>
+
+          <div class="table-wrap is-compact">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>维度</th>
+                  <th>配置</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>硬件与拓扑</td>
+                  <td>8 × NVIDIA H20（95.6 GiB / 500W TDP），全互联 <strong>NV18 NVSwitch</strong>；GPU 0–3 绑定 NUMA 0（CPU 0–63），GPU 4–7 绑定 NUMA 1（CPU 64–127）；Driver 535.216.01，CUDA 13.0</td>
+                </tr>
+                <tr>
+                  <td>模型与镜像</td>
+                  <td><code>DeepSeek-V4-Flash-0731</code>（262,144 context，Marlin MoE，DSPARK block=5），<code>lmsysorg/sglang:latest</code>（1.0.0，<code>sha256:e21b6336…b1b4d</code>）</td>
+                </tr>
+                <tr>
+                  <td>Single TP8</td>
+                  <td><code>--tp-size 8 --max-running-requests 12 --chunked-prefill-size 8192 --max-prefill-tokens 16384 --mem-fraction-static 0.88</code></td>
+                </tr>
+                <tr>
+                  <td>PD (4P+4D)</td>
+                  <td>4P（GPU 0–3）：<code>--tp 4 --enable-prefill-cp --cp-strategy interleave --max-prefill-tokens 8192</code>（调优版 <code>16384</code>）；4D（GPU 4–7）：<code>--tp 4 --attn-dp-size 4 --enable-dp-lm-head</code>；KV：Mooncake <code>INTRA_NODE_NVLINK</code>；Router：<code>sgl-router</code>（<code>round_robin</code> / <code>power_of_two</code>）</td>
+                </tr>
+                <tr>
+                  <td>压测工具与矩阵</td>
+                  <td><code>python3 -m sglang.benchmark.serving --output-details</code>，35 组基线：<code>random-ids</code>（512–250K）、<code>generated-shared-prefix</code>（28K+4K→512）、混合开放泊松流（1 / 4 RPS）与 Burst（c=12）；墙钟耗时 Single 64.9 min / PD 58.3 min</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- SECTION 1 -->
+          <h2 id="sec-scaling">1. 长度与并发拐点</h2>
+          <p>
+            Single TP8 在短输入低并发（<code>512–4K, c≤6</code>）下凭 8 卡权重/KV 带宽优势，单路 <code>c=1</code> TPOT 仅 <code>1.66–3.32 ms</code>（约 4D <code>3.10–6.45 ms</code> 的一半）。但上下文达到 <strong>32K 且 <code>c≥3</code></strong> 后，即便开启 <code>--chunked-prefill-size 8192</code>，每个 prefill chunk 仍抢占全 8 卡计算，同批解码 TPOT 陡增至 <code>45.7–269.1 ms</code>；PD 分离则通过 4P CP 与 4D 独立解码解耦，全长度高并发 TPOT 始终稳定在 <strong>3.0–10.1 ms</strong>。
+          </p>
+
+          <!-- Interactive Scaling Chart -->
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-controls" id="scaleMetricTabs">
+                <button type="button" class="tab-pill active" data-sm="tpot_p50">TPOT P50</button>
+                <button type="button" class="tab-pill" data-sm="out_tps">输出吞吐</button>
+                <button type="button" class="tab-pill" data-sm="itl_p99">ITL P99</button>
+                <button type="button" class="tab-pill" data-sm="e2e_p99">E2E P99</button>
+                <button type="button" class="tab-pill" data-sm="ttft_p50">TTFT P50</button>
+              </div>
+              <div class="fig-controls" id="scaleConcTabs">
+                <button type="button" class="tab-pill" data-sc="1">c=1</button>
+                <button type="button" class="tab-pill" data-sc="3">c=3</button>
+                <button type="button" class="tab-pill" data-sc="6">c=6</button>
+                <button type="button" class="tab-pill active" data-sc="12">c=12</button>
+                <button type="button" class="tab-pill" id="logToggleBtn" data-log="0">Log 刻度</button>
+              </div>
+            </div>
+            <div class="fig-frame">
+              <svg id="scalingChart" class="fig-svg" viewBox="0 0 740 300" aria-label="长度与并发扩展性对比图"></svg>
+            </div>
+            <figcaption class="post-caption" id="scalingCaption">
+              <strong>Figure 2.</strong> 不同上下文长度下的性能对比（灰：Single TP8，蓝：PD 4P+4D；250K 最高并发为 c=6）。切换上方指标、并发或 Log 刻度可探索完整曲线。
+            </figcaption>
+          </figure>
+
+          <h3 id="sec-heatmap">收益热力矩阵（Length × Concurrency）</h3>
+          <p>
+            下方的热力矩阵汇总了 <code>512–250K</code> × <code>c=1/3/6/12</code> 全部 23 组固定长度场景的 PD 相对单服务变化率（绿色表示 PD 更优，暖红表示单服务更优）：
+          </p>
+
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-legend">
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: rgba(5, 150, 105, 0.25);"></span>绿色：PD 胜出</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: rgba(194, 65, 12, 0.20);"></span>暖红：Single TP8 胜出</span>
+              </div>
+              <div class="fig-controls" id="hmMetricTabs">
+                <button type="button" class="tab-pill active" data-hm="tpot_p50">TPOT P50</button>
+                <button type="button" class="tab-pill" data-hm="out_tps">输出吞吐</button>
+                <button type="button" class="tab-pill" data-hm="e2e_p99">E2E P99</button>
+                <button type="button" class="tab-pill" data-hm="ttft_p50">TTFT P50</button>
+              </div>
+            </div>
+            <div class="fig-frame" style="padding: 12px;">
+              <div style="overflow-x:auto;">
+                <table class="hm-table" id="heatmapTable"></table>
+              </div>
+              <div id="hmTtftNote" style="display:none; margin-top: 10px; padding: 10px 14px; background: var(--post-surface); border-left: 2px solid var(--post-accent); border-radius: 4px; font-size: 12.5px; line-height: 1.6; color: var(--post-text);">
+                <strong>注：</strong><code>512/4K</code> TTFT 偏高来自 Router + 4P + KV 传输固定开销；<code>32K–250K (c≥3)</code> 偏高并非 Prefill 变慢（见 <code>c=1</code>：64K–250K 下 4P CP 比 TP8 快 <strong>2.2%–26.0%</strong>），而是闭环并发下 4D 极速清空导致排队集中到 4P 队列并计入 TTFT，实际 E2E 与 P99 明显更低（详见 <a href="#sec-ttft">第 2 节</a>）。
+              </div>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 3.</strong> 收益热力矩阵（23 组固定长度场景）：<code>4K</code> 拐点在 <code>c=12</code>（吞吐 +19.1% / E2E P99 -24.8%），<code>32K–128K</code> 从 <code>c=3</code> 起全面转向 PD，<code>250K</code> 从 <code>c=1</code> 即领先。
+            </figcaption>
+          </figure>
+
+          <!-- SECTION 2 -->
+          <h2 id="sec-ttft">2. 闭环 TTFT 队列重分布现象</h2>
+          <p>
+            在闭环压测（<code>--request-rate inf --max-concurrency 12</code>）的 <code>input-131072-c12</code> 中，PD 的 TTFT P50（<code>137.6 s</code>）看似远高于单服务（<code>28.6 s</code>），但 <code>c=1</code> 无排队时 4P CP 的纯 Prefill 速度反而快于 TP8（128K 快 <strong>12.8%</strong>，250K 快 <strong>26.0%</strong>）。结合 <code>--output-details</code> 逐条时间线可见，这是典型的<strong>闭环队列重分布（Little's Law）</strong>：
+          </p>
+
+          <figure class="post-fig">
+            <div class="fig-frame" style="padding: 18px 20px;">
+              <div class="timeline-row">
+                <div class="timeline-meta">
+                  <strong>Single TP8（稳态请求：Prefill 队空，但 Decode 严重阻塞）</strong>
+                  <span class="mono">E2E P50 = 172.9s · P99 = 308.4s</span>
+                </div>
+                <div class="timeline-track">
+                  <div class="timeline-seg" style="width: 16.5%; background: #8e94a0;">TTFT 28.6s</div>
+                  <div class="timeline-seg" style="width: 83.5%; background: #c2410c;">Decode 144.3s (255.5 ms/tok)</div>
+                </div>
+                <div class="timeline-note">前波 11 条请求全部滞留在缓慢的 Decode 阶段，新进入的请求几乎无 Prefill 排队，但随后被迫在 Decode 阶段消耗 144 秒。</div>
+              </div>
+
+              <div class="timeline-row" style="margin-top: 18px;">
+                <div class="timeline-meta">
+                  <strong>PD 4P+4D（稳态请求：4D 极速清空，11/12 并发集中在 4P 前排队）</strong>
+                  <span class="mono" style="color: var(--series-good);">E2E P50 = 142.5s (-17.6%) · P99 = 147.6s (-52.1%)</span>
+                </div>
+                <div class="timeline-track">
+                  <div class="timeline-seg" style="width: 79.6%; background: #2563eb;">4P Queue + Prefill = 137.6s</div>
+                  <div class="timeline-seg" style="width: 2.9%; background: #059669; padding: 0;" title="Decode 4.9s"></div>
+                  <div class="timeline-seg" style="width: 17.5%; background: transparent; color: var(--series-good); justify-content: flex-start; padding-left: 8px;">提前 30.4s 结束</div>
+                </div>
+                <div class="timeline-note">绿色段为 4D Decode（仅 <strong>4.9s</strong>，9.8 ms/tok）；因 Decode 完成速度比单服务快 26×，闭环压测立即补进新请求，导致 12 个并发槽位几乎全排在 4P 前，将全部排队时间体现为 TTFT，但总耗时与 P99 显著更优。</div>
+              </div>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 4.</strong> <code>input-131072-c12</code> 稳态请求耗时构成拆解。在代表真实到达过程的开放式泊松流（<code>mixed-rps1 / rps4</code>）下，PD 的 TTFT P50 立即比单服务快 <strong>10.9%–32.5%</strong>，印证了上述机制。
+            </figcaption>
+          </figure>
+
+          <!-- SECTION 3 -->
+          <h2 id="sec-mixed">3. 混合负载与短请求隔离</h2>
+          <p>
+            使用 <code>random-ids</code>（<code>range-ratio=0.05</code>，输入 1.6K–32K、输出 51–1024）测试开放式泊松流（<strong>1 RPS / 4 RPS</strong>，无客户端并发锁）及闭环 Burst（<strong>c=12</strong>），按输入长度分桶（<code>&lt;8K</code> / <code>8K–20K</code> / <code>≥20K</code>）评估长请求 Prefill 对短请求解码的干扰。
+          </p>
+
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-legend">
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-single);"></span>Single TP8</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-pd);"></span>PD (4P+4D)</span>
+              </div>
+              <div class="fig-controls" id="mixedTabs">
+                <button type="button" class="tab-pill active" data-mx="mixed-rps1">开放 1 RPS</button>
+                <button type="button" class="tab-pill" data-mx="mixed-rps4">开放 4 RPS</button>
+                <button type="button" class="tab-pill" data-mx="mixed-burst-c12">闭环 Burst c=12</button>
+              </div>
+            </div>
+            <div class="fig-group">
+              <div class="fig-frame">
+                <svg id="mixedE2eChart" class="fig-svg" viewBox="0 0 360 230" aria-label="混合负载分桶 E2E 对比"></svg>
+              </div>
+              <div class="fig-frame">
+                <svg id="mixedTpotChart" class="fig-svg" viewBox="0 0 360 230" aria-label="混合负载分桶 TPOT 对比"></svg>
+              </div>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 5.</strong> 混合负载下按输入长度分桶的 E2E P50（左）与 TPOT P50（右）对比。无论在哪档负载下，PD 都将短请求的 TPOT 稳定控制在 <strong>5.1–5.3 ms</strong>。
+            </figcaption>
+          </figure>
+
+          <div class="table-wrap">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>混合场景与分桶</th>
+                  <th class="num">样本数</th>
+                  <th class="num">TTFT P50 ms (S → P)</th>
+                  <th class="num">TPOT P50 ms (S → P)</th>
+                  <th class="num">TPOT P95 ms (S → P)</th>
+                  <th class="num">E2E P50 ms (S → P)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1 RPS · 短请求 &lt;8K</strong></td>
+                  <td class="num">13</td>
+                  <td class="num">18,917 → <strong>12,891</strong> <span class="delta-pos">(-31.9%)</span></td>
+                  <td class="num">43.65 → <strong>5.16</strong> <span class="delta-pos">(-88.2%)</span></td>
+                  <td class="num">126.53 → <strong>8.50</strong></td>
+                  <td class="num">34,690 → <strong>13,880</strong> <span class="delta-pos">(-60.0%)</span></td>
+                </tr>
+                <tr>
+                  <td>1 RPS · 中请求 8K–20K</td>
+                  <td class="num">27</td>
+                  <td class="num">25,299 → <strong>17,049</strong> <span class="delta-pos">(-32.6%)</span></td>
+                  <td class="num">26.75 → <strong>3.88</strong> <span class="delta-pos">(-85.5%)</span></td>
+                  <td class="num">70.97 → <strong>8.67</strong></td>
+                  <td class="num">44,045 → <strong>17,566</strong> <span class="delta-pos">(-60.1%)</span></td>
+                </tr>
+                <tr>
+                  <td>1 RPS · 长请求 ≥20K</td>
+                  <td class="num">20</td>
+                  <td class="num">20,966 → <strong>14,305</strong> <span class="delta-pos">(-31.8%)</span></td>
+                  <td class="num">27.98 → <strong>3.33</strong> <span class="delta-pos">(-88.1%)</span></td>
+                  <td class="num">65.49 → <strong>6.63</strong></td>
+                  <td class="num">38,817 → <strong>16,779</strong> <span class="delta-pos">(-56.8%)</span></td>
+                </tr>
+                <tr>
+                  <td><strong>4 RPS · 短请求 &lt;8K</strong></td>
+                  <td class="num">18</td>
+                  <td class="num">23,303 → <strong>20,149</strong> <span class="delta-pos">(-13.5%)</span></td>
+                  <td class="num">27.35 → <strong>5.26</strong> <span class="delta-pos">(-80.8%)</span></td>
+                  <td class="num">56.17 → <strong>8.40</strong></td>
+                  <td class="num">43,951 → <strong>23,791</strong> <span class="delta-pos">(-45.9%)</span></td>
+                </tr>
+                <tr>
+                  <td>4 RPS · 中请求 8K–20K</td>
+                  <td class="num">26</td>
+                  <td class="num">32,963 → <strong>28,938</strong> <span class="delta-pos">(-12.2%)</span></td>
+                  <td class="num">26.29 → <strong>4.08</strong> <span class="delta-pos">(-84.5%)</span></td>
+                  <td class="num">56.30 → <strong>7.34</strong></td>
+                  <td class="num">49,228 → <strong>31,974</strong> <span class="delta-pos">(-35.0%)</span></td>
+                </tr>
+                <tr>
+                  <td>4 RPS · 长请求 ≥20K</td>
+                  <td class="num">16</td>
+                  <td class="num">36,276 → <strong>32,061</strong> <span class="delta-pos">(-11.6%)</span></td>
+                  <td class="num">21.62 → <strong>3.67</strong> <span class="delta-pos">(-83.0%)</span></td>
+                  <td class="num">72.15 → <strong>7.65</strong></td>
+                  <td class="num">46,554 → <strong>33,741</strong> <span class="delta-pos">(-27.5%)</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            <strong>Key takeaway:</strong> <code>mixed-rps1</code> 下单服务短请求 ITL P99 达 <code>773.8 ms</code>、E2E <code>34.7 s</code>；PD 分离将短请求 TTFT 降至 <code>-31.9%</code>、TPOT 降至 <code>5.16 ms</code>（<strong>-88.2%</strong>）、E2E 降至 <code>13.9 s</code>（<strong>-60.0%</strong>），4 RPS 过载下总吞吐高 <strong>+17.7%</strong>。
+          </p>
+
+          <!-- SECTION 4 -->
+          <h2 id="sec-cache">4. Prefix Cache (RadixCache) 与 DSPARK</h2>
+          <p>
+            <code>generated-shared-prefix</code>（28K 共享前缀 + 4K 增量 → 512 输出）下，Single 与 PD 的 <code>cached_tokens / prompt_tokens</code> 命中率完全一致（<code>c=1/6/12</code> 分别为 <strong>60.2% / 77.4% / 81.9%</strong>）。在 <code>shared-c12</code> 下，4K 增量 Prefill 与高并发 Decode 解耦使 PD 输出吞吐达 <strong><code>968.0 tok/s</code>（+24.0%）</strong>、输入 <strong><code>63.4K tok/s</code></strong>，TTFT P50 降 <strong>35.5%</strong>（<code>4,824 → 3,112 ms</code>），TPOT P99 降 <strong>40.2%</strong>（<code>14.95 → 8.94 ms</code>），E2E P50 降 <strong>25.6%</strong>。
+          </p>
+          <blockquote>
+            <p>
+              <strong>DSPARK 投机接受长度观测：</strong>Prometheus <code>sglang:spec_accept_length</code> 在 <code>shared-c12</code> 下达 <strong>5.78–6.00</strong>，<code>4K/32K</code> 为 <strong>3.6–5.5</strong>，但在 <code>128K/250K</code> 随机 token ID 输入下降至 <strong>1.74–3.41</strong>（解释了 128K/250K 下 PD TPOT 由 ~3 ms 升至 7.7–9.8 ms）。自然语言分布下 accept length 更高，此处 <code>random-ids</code> 属于 Decode 性能下界。
+            </p>
+          </blockquote>
+
+          <!-- SECTION 5 -->
+          <h2 id="sec-gpu">5. 4P / 4D GPU 利用率与 Mooncake NVLink 传输</h2>
+          <p>
+            按用例时间窗对齐 2s 采样的 <code>nvidia-smi</code> 遥测，4P（GPU 0–3）与 4D（GPU 4–7）的负载分化清晰反映出各场景瓶颈：
+          </p>
+
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-legend">
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-single);"></span>Single TP8 (0–7)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-prefill);"></span>PD Prefill 4P (0–3)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: var(--series-decode);"></span>PD Decode 4D (4–7)</span>
+              </div>
+              <div class="fig-controls" id="gpuTabs">
+                <button type="button" class="tab-pill active" data-gm="util">GPU 利用率 (%)</button>
+                <button type="button" class="tab-pill" data-gm="pwr">单卡功耗 (W)</button>
+              </div>
+            </div>
+            <div class="fig-frame">
+              <svg id="gpuChart" class="fig-svg" viewBox="0 0 740 290" aria-label="4P vs 4D GPU 利用率与功耗对比"></svg>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 6.</strong> 实测 GPU 平均利用率与单卡功耗对比（注：PD <code>gpu.csv</code> 完整覆盖前 21 组至 <code>decode-c1</code>；显存占用 Single 90–94 GiB / 卡，PD 4P 80–81 GiB、4D 83.8 GiB）。
+            </figcaption>
+          </figure>
+
+          <ul>
+            <li><strong>短输入 / Decode 密集（512 / 4K / <code>decode-c1</code>）：</strong>4P 利用率 <strong>1.5%–28.2%</strong>（125–183W），4D <strong>47.6%–86.6%</strong>（273–359W），Prefill 侧明显闲置。</li>
+            <li><strong>混合负载与高并发甜点区（<code>mixed-rps4 / rps8 / burst</code>、<code>4K-c32</code>）：</strong>调优补测连续遥测显示 <strong>4P 84.4%–90.7%</strong> vs <strong>4D 76.3%–80.8%</strong>（<code>4K-c32</code> 为 65.1% vs 73.4%），4P+4D 配比在混合负载下高度对称。</li>
+            <li><strong>超长上下文（<code>64K–128K, c=3..12</code>）：</strong>4P 满载 <strong>90.2%–96.0%</strong>（345–373W），4D 仅 <strong>23.5%–40.9%</strong>（176–227W），受 96 GB 显存下 TP4 最小粒度约束（单卡已占 80–84 GiB），单机无法拆分为非对称 P:D 配比。</li>
+          </ul>
+
+          <h3>Mooncake NV18 KV 传输指标核验</h3>
+          <p>
+            低并发单流（<code>shared-c1</code>）实测 KV 传输延迟 <strong>11.9 ms（35.6 GB/s）</strong>。长上下文高并发下 <code>sglang:kv_transfer_latency_ms</code> 在 <code>chunk=8192</code> 时约 <code>650 ms</code>、调至 <code>chunk=16384</code> 时约 <code>1,230 ms</code> 而吞吐反升 +7.3%，说明该指标统计的是<strong>与最后一个 Prefill Chunk 流水线重叠（pipelined overlap）的传输窗口</strong>，NV18 NVLink 本身非瓶颈。
+          </p>
+
+          <div class="table-wrap is-compact">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>代表场景</th>
+                  <th class="num">KV 传输延迟 (ms)</th>
+                  <th class="num">KV 传输带宽 (GB/s)</th>
+                  <th class="num">RadixCache 命中率 (S / P)</th>
+                </tr>
+              </thead>
+              <tbody id="kvTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- SECTION 6: PD TUNED & HIGH-CONCURRENCY HEADROOM -->
+          <h2 id="sec-tuned">6. PD 调优与 c=32 高并发补测</h2>
+          <p>
+            基于全互联 NV18 与对称 NUMA 拓扑，对 PD 配置做三项参数调整后运行 <code>./scripts/bench.py pd --profile high-conc</code>（<strong>19/19 零失败</strong>）：
+            <strong>(1)</strong> <code>--max-running-requests 12 → 32</code>（4D 每 DP rank 3 → 8 槽）；
+            <strong>(2)</strong> Prefill <code>--chunked-prefill-size</code> / <code>--max-prefill-tokens 8192 → 16384</code>；
+            <strong>(3)</strong> 容器启用 <code>cap_add: [SYS_NICE]</code> 落实 NUMA 0 / 1 内存亲和绑定。
+          </p>
+
+          <h3>6.1 A/B 对照（同种子 8 组 c=12 / 4 RPS 锚点）</h3>
+          <p>
+            <code>chunked-prefill</code> 放宽至 16K 后，同并发下 32K–128K 与混合场景输出吞吐一致再涨 <strong>+5.0% 至 +7.3%</strong>、TTFT P50 降 <strong>6.5%–12.6%</strong>；相对 Single TP8 的吞吐领先扩大至 <code>32K +10.4%</code>、<code>64K +14.4%</code>、<code>128K +27.9%</code>、<code>mixed-rps4 +25.6%</code>。
+          </p>
+
+          <div class="table-wrap">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>对照锚点</th>
+                  <th class="num">Single TP8</th>
+                  <th class="num">PD Base (8K/c12)</th>
+                  <th class="num">PD Tuned (16K/c32)</th>
+                  <th class="num">TTFT P50 (Base → Tuned)</th>
+                  <th class="num">4P / 4D GPU Util</th>
+                </tr>
+              </thead>
+              <tbody id="tunedAbBody"></tbody>
+            </table>
+          </div>
+
+          <h3>6.2 高并发吞吐上限（c=24 / c=32 &amp; 8 RPS）</h3>
+          <p>
+            放宽并发上限至 <code>c=32</code> 后：<code>decode-c32</code> 吞吐达 <strong><code>2,516.3 tok/s</code></strong>（超 Single TP8 <code>c=12</code> 峰值 <strong>+39.7%</strong>，TPOT <code>8.03 ms</code>）；<code>512 / 4K</code> 均破 <strong><code>1,370 tok/s</code></strong>；<code>shared-c32</code> 命中率 <strong><code>83.9%</code></strong>，输入 <strong><code>75.8K tok/s</code></strong>、输出 <strong><code>1,158.7 tok/s</code></strong>、TPOT <strong><code>3.87 ms</code></strong>。
+          </p>
+
+          <figure class="post-fig">
+            <div class="fig-bar">
+              <div class="fig-legend">
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: #8e94a0;"></span>Single TP8 (c=12)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: #93c5fd;"></span>PD Tuned (c=12)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: #3b82f6;"></span>PD Tuned (c=24)</span>
+                <span class="fig-legend-item"><span class="fig-swatch" style="background: #1d4ed8;"></span>PD Tuned (c=32)</span>
+              </div>
+            </div>
+            <div class="fig-frame">
+              <svg id="highConcChart" class="fig-svg" viewBox="0 0 740 290" aria-label="PD Tuned 高并发吞吐扩展图"></svg>
+            </div>
+            <figcaption class="post-caption">
+              <strong>Figure 7.</strong> PD Tuned（<code>max-running-requests=32</code>）在 <code>c=12 / 24 / 32</code> 下的输出吞吐扩展曲线与 Single TP8 <code>c=12</code> 基线对比。
+            </figcaption>
+          </figure>
+
+          <div class="table-wrap is-wide">
+            <table class="booktabs">
+              <thead>
+                <tr>
+                  <th>高并发场景</th>
+                  <th class="num">Out tok/s</th>
+                  <th class="num">In tok/s</th>
+                  <th class="num">TTFT P50 ms</th>
+                  <th class="num">TPOT P50 ms</th>
+                  <th class="num">ITL P99 ms</th>
+                  <th class="num">E2E P99 ms</th>
+                  <th class="num">4P / 4D Util</th>
+                </tr>
+              </thead>
+              <tbody id="tunedHeadroomBody"></tbody>
+            </table>
+          </div>
+
+          <!-- SECTION 7: FULL 35-CASE TABLE -->
+          <h2 id="sec-appendix">7. 全部 35 组基线数据</h2>
+          <p>
+            完整 35 组基线对照原始指标（格式 <code>Single → PD</code>，支持列排序、分组过滤与搜索）：
+          </p>
+
+          <div class="appendix-tools">
+            <div class="fig-controls" id="groupFilter">
+              <button type="button" class="tab-pill active" data-grp="all">全部 35</button>
+              <button type="button" class="tab-pill" data-grp="short_reg">512–4K</button>
+              <button type="button" class="tab-pill" data-grp="long">32K–128K</button>
+              <button type="button" class="tab-pill" data-grp="extreme">250K</button>
+              <button type="button" class="tab-pill" data-grp="dp">Decode/Prefill</button>
+              <button type="button" class="tab-pill" data-grp="shared">Shared</button>
+              <button type="button" class="tab-pill" data-grp="mixed">Mixed</button>
+            </div>
+            <input type="search" id="tableSearch" class="appendix-search" placeholder="筛选用例，如 131072、c12…">
+          </div>
+
+          <div class="table-wrap is-wide">
+            <table class="booktabs" id="fullTable">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="case">Case</th>
+                  <th class="num sortable" data-sort="out_tps">Out tok/s (S → P)</th>
+                  <th class="num sortable" data-sort="ttft_p50">TTFT P50 ms</th>
+                  <th class="num sortable" data-sort="tpot_p50">TPOT P50 ms</th>
+                  <th class="num sortable" data-sort="itl_p99">ITL P99 ms</th>
+                  <th class="num sortable" data-sort="e2e_p50">E2E P50 ms</th>
+                  <th class="num sortable" data-sort="e2e_p99">E2E P99 ms</th>
+                </tr>
+              </thead>
+              <tbody id="fullTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- REPRODUCTION (LMSYS collapsible <details> accordions) -->
+          <h2 id="sec-repro">Reproduction</h2>
+          <p>
+            两轮测试均在 <code>lmsysorg/sglang:latest</code>（<code>sha256:e21b6336…b1b4d</code>）下运行，完整启动命令与复现流程折叠如下：
+          </p>
+
+          <details class="repro-details">
+            <summary>Single Service (TP8) launch command</summary>
+            <div class="details-body">
+              <div class="code-block">
+                <button type="button" class="code-copy" aria-label="复制代码" title="复制">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                </button>
+                <pre><code>docker compose -f deploy/docker-compose-single-tp8.yaml up -d --pull never
+# Key server args:
+python3 -m sglang.launch_server \
+  --model-path deepseek-ai/DeepSeek-V4-Flash-0731 \
+  --served-model-name DeepSeek-V4-Flash-0731 \
+  --host 0.0.0.0 --port 8501 --tp-size 8 --trust-remote-code --enable-metrics \
+  --context-length 262144 --max-prefill-tokens 16384 --chunked-prefill-size 8192 \
+  --max-running-requests 12 --mem-fraction-static 0.88 \
+  --moe-runner-backend marlin --speculative-algorithm DSPARK \
+  --tool-call-parser deepseekv4 --reasoning-parser deepseek-v4</code></pre>
+              </div>
+            </div>
+          </details>
+
+          <details class="repro-details">
+            <summary>PD Disaggregated (4P Prefill + 4D Decode + sgl-router) launch command</summary>
+            <div class="details-body">
+              <div class="code-block">
+                <button type="button" class="code-copy" aria-label="复制代码" title="复制">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                </button>
+                <pre><code>unset SGLANG_PD_IMAGE
+docker compose -f deploy/docker-compose-pd-bench.yaml up -d --pull never
+
+# Prefill (GPU 0,1,2,3 · port 9091 · bootstrap 8998 · baseline used c=12 / 8192):
+sglang serve --model-path /root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731 \
+  --served-model-name DeepSeek-V4-Flash-0731 --host 127.0.0.1 --port 9091 \
+  --attention-backend dsv4 --tp 4 --ep-size 1 --moe-runner-backend marlin --moe-a2a-backend none \
+  --speculative-algorithm DSPARK --speculative-dspark-block-size 5 \
+  --enable-cache-report --enable-metrics --context-length 262144 --max-running-requests 32 \
+  --chunked-prefill-size 16384 --max-prefill-tokens 16384 --enable-prefill-cp --cp-strategy interleave \
+  --disable-prefill-cuda-graph --swa-full-tokens-ratio 0.1 --mem-fraction-static 0.8 \
+  --disaggregation-mode prefill --disaggregation-transfer-backend mooncake \
+  --disaggregation-bootstrap-port 8998 --watchdog-timeout 1800
+
+# Decode (GPU 4,5,6,7 · port 9092 · baseline used c=12):
+sglang serve --model-path /root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731 \
+  --served-model-name DeepSeek-V4-Flash-0731 --host 127.0.0.1 --port 9092 \
+  --attention-backend dsv4 --tp 4 --attn-dp-size 4 --enable-dp-lm-head --ep-size 1 \
+  --moe-runner-backend marlin --moe-a2a-backend none --speculative-algorithm DSPARK \
+  --speculative-dspark-block-size 5 --enable-cache-report --enable-metrics \
+  --context-length 262144 --mem-fraction-static 0.85 --max-running-requests 32 \
+  --disaggregation-mode decode --disaggregation-transfer-backend mooncake --watchdog-timeout 1800
+
+# Router (port 8501 · waits for prefill &amp; decode healthy):
+sgl-router --model-id DeepSeek-V4-Flash-0731 --no-tokenizer \
+  --worker-urls http://127.0.0.1:9091 http://127.0.0.1:9092 \
+  --host 0.0.0.0 --port 8501 --policy round_robin --decode-policy power_of_two \
+  --disable-circuit-breaker --request-timeout-secs 1800</code></pre>
+              </div>
+            </div>
+          </details>
+
+          <details class="repro-details">
+            <summary>Benchmark execution (scripts/bench.py → sglang.benchmark.serving)</summary>
+            <div class="details-body">
+              <div class="code-block">
+                <button type="button" class="code-copy" aria-label="复制代码" title="复制">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                </button>
+                <pre><code># Round 1: Single TP8 (35 cases)
+nohup bash -c './scripts/bench.py single --smoke &amp;&amp; ./scripts/bench.py single' &gt; bench-single.log 2&gt;&amp;1 &amp;
+
+# Switch to PD (same image, no pull)
+docker compose -f deploy/docker-compose-single-tp8.yaml down
+docker compose -f deploy/docker-compose-pd-bench.yaml up -d --pull never
+
+# Round 2: PD Disaggregated (35 baseline + 19 high-conc cases)
+nohup bash -c './scripts/bench.py pd --smoke &amp;&amp; ./scripts/bench.py pd --profile full' &gt; bench-pd-full.log 2&gt;&amp;1 &amp;
+nohup bash -c './scripts/bench.py pd --profile high-conc' &gt; bench-pd-high-conc.log 2&gt;&amp;1 &amp;</code></pre>
+              </div>
+            </div>
+          </details>
+
+          <!-- REFERENCES -->
+          <h2 id="sec-refs">References</h2>
+          <ul>
+            <li>
+              Ant International AI Infra Team &amp; LMSYS Org,
+              <a href="https://www.lmsys.org/blog/2026-11-19-deepseek-v41-h20" target="_blank" rel="noopener noreferrer"><em>Optimizing DeepSeek-V4.1-Flash PD &amp; Colocate Serving on H20-3e</em></a>,
+              November 19, 2026 — 单机 4P+4D PD 并行架构与报告样式参考来源。
+            </li>
+            <li>
+              <a href="https://github.com/sgl-project/sglang" target="_blank" rel="noopener noreferrer">SGLang</a> (v1.0.0: <code>sglang serve</code>, <code>sgl-router</code>, <code>sglang.benchmark.serving</code>) &amp;
+              <a href="https://github.com/kvcache-ai/Mooncake" target="_blank" rel="noopener noreferrer">Mooncake</a> Transfer Engine.
+            </li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <div class="chart-tip" id="chartTip" role="status" aria-live="polite"></div>
+
+  <script>
+    const REPORT_DATA = {
+  "meta": {
+    "model": "DeepSeek-V4-Flash-0731",
+    "image": "sha256:e21b633654406e021e6c9af832ccd5a6b2b07ea083f2b1b1e11c3a59ccbf1b4d",
+    "engine": "python3 -m sglang.benchmark.serving",
+    "single_time": "2026-12-16T11:29:19+0800",
+    "pd_time": "2026-12-16T13:33:49+0800",
+    "single_total_s": 3896.9,
+    "pd_total_s": 3495.7
+  },
+  "cases": [
+    {
+      "case": "input-512-c1",
+      "group": "short",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 512,
+      "output_len": 128,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 28.0,
+        "req_tps": 1.78,
+        "in_tps": 911.4,
+        "out_tps": 227.84,
+        "ttft_p50": 165.7,
+        "ttft_p90": 170.7,
+        "ttft_p99": 172.2,
+        "tpot_p50": 3.32,
+        "tpot_p90": 3.67,
+        "tpot_p99": 4.1,
+        "itl_p50": 2.09,
+        "itl_p95": 8.21,
+        "itl_p99": 8.36,
+        "e2e_p50": 587.9,
+        "e2e_p99": 689.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 44.3,
+        "req_tps": 0.994,
+        "in_tps": 508.9,
+        "out_tps": 127.22,
+        "ttft_p50": 236.9,
+        "ttft_p90": 258.5,
+        "ttft_p99": 285.2,
+        "tpot_p50": 6.45,
+        "tpot_p90": 7.87,
+        "tpot_p99": 8.42,
+        "itl_p50": 4.2,
+        "itl_p95": 16.82,
+        "itl_p99": 17.32,
+        "e2e_p50": 1062.7,
+        "e2e_p99": 1307.2
+      }
+    },
+    {
+      "case": "input-512-c3",
+      "group": "short",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 512,
+      "output_len": 128,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 18.4,
+        "req_tps": 3.276,
+        "in_tps": 1677.3,
+        "out_tps": 419.32,
+        "ttft_p50": 169.4,
+        "ttft_p90": 320.7,
+        "ttft_p99": 326.3,
+        "tpot_p50": 5.24,
+        "tpot_p90": 7.86,
+        "tpot_p99": 9.57,
+        "itl_p50": 2.27,
+        "itl_p95": 11.99,
+        "itl_p99": 51.09,
+        "e2e_p50": 865.3,
+        "e2e_p99": 1456.5
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 25.5,
+        "req_tps": 2.051,
+        "in_tps": 1050.2,
+        "out_tps": 262.56,
+        "ttft_p50": 441.5,
+        "ttft_p90": 584.6,
+        "ttft_p99": 4335.7,
+        "tpot_p50": 5.41,
+        "tpot_p90": 7.48,
+        "tpot_p99": 9.28,
+        "itl_p50": 3.43,
+        "itl_p95": 17.52,
+        "itl_p99": 18.37,
+        "e2e_p50": 1058.5,
+        "e2e_p99": 5229.6
+      }
+    },
+    {
+      "case": "input-512-c6",
+      "group": "short",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 512,
+      "output_len": 128,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 16.7,
+        "req_tps": 4.099,
+        "in_tps": 2098.8,
+        "out_tps": 524.7,
+        "ttft_p50": 174.5,
+        "ttft_p90": 389.3,
+        "ttft_p99": 389.7,
+        "tpot_p50": 8.95,
+        "tpot_p90": 14.05,
+        "tpot_p99": 16.88,
+        "itl_p50": 3.64,
+        "itl_p95": 31.13,
+        "itl_p99": 86.7,
+        "e2e_p50": 1399.1,
+        "e2e_p99": 2318.1
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 19.8,
+        "req_tps": 3.104,
+        "in_tps": 1589.1,
+        "out_tps": 397.29,
+        "ttft_p50": 528.5,
+        "ttft_p90": 3035.5,
+        "ttft_p99": 3055.5,
+        "tpot_p50": 7.51,
+        "tpot_p90": 9.59,
+        "tpot_p99": 10.3,
+        "itl_p50": 4.79,
+        "itl_p95": 21.81,
+        "itl_p99": 23.0,
+        "e2e_p50": 1450.2,
+        "e2e_p99": 4265.3
+      }
+    },
+    {
+      "case": "input-512-c12",
+      "group": "short",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 512,
+      "output_len": 128,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 14.4,
+        "req_tps": 5.341,
+        "in_tps": 2734.8,
+        "out_tps": 683.69,
+        "ttft_p50": 482.3,
+        "ttft_p90": 583.2,
+        "ttft_p99": 613.6,
+        "tpot_p50": 13.0,
+        "tpot_p90": 20.26,
+        "tpot_p99": 26.47,
+        "itl_p50": 5.27,
+        "itl_p95": 45.04,
+        "itl_p99": 153.26,
+        "e2e_p50": 2044.1,
+        "e2e_p99": 3691.9
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 14.9,
+        "req_tps": 5.144,
+        "in_tps": 2634.0,
+        "out_tps": 658.49,
+        "ttft_p50": 804.9,
+        "ttft_p90": 2253.4,
+        "ttft_p99": 2364.3,
+        "tpot_p50": 8.52,
+        "tpot_p90": 11.11,
+        "tpot_p99": 11.8,
+        "itl_p50": 5.25,
+        "itl_p95": 25.8,
+        "itl_p99": 27.11,
+        "e2e_p50": 1955.2,
+        "e2e_p99": 3741.5
+      }
+    },
+    {
+      "case": "input-4096-c1",
+      "group": "regular",
+      "dataset": "random-ids",
+      "num_prompts": 12,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 4096,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 12,
+        "wall_s": 27.0,
+        "req_tps": 0.63,
+        "in_tps": 2581.4,
+        "out_tps": 322.67,
+        "ttft_p50": 349.1,
+        "ttft_p90": 349.6,
+        "ttft_p99": 353.3,
+        "tpot_p50": 2.15,
+        "tpot_p90": 3.56,
+        "tpot_p99": 3.62,
+        "itl_p50": 1.45,
+        "itl_p95": 8.38,
+        "itl_p99": 8.56,
+        "e2e_p50": 1449.0,
+        "e2e_p99": 2197.5
+      },
+      "p": {
+        "status": "ok",
+        "completed": 12,
+        "wall_s": 41.3,
+        "req_tps": 0.368,
+        "in_tps": 1507.2,
+        "out_tps": 188.4,
+        "ttft_p50": 436.5,
+        "ttft_p90": 530.2,
+        "ttft_p99": 546.7,
+        "tpot_p50": 4.11,
+        "tpot_p90": 6.46,
+        "tpot_p99": 6.72,
+        "itl_p50": 2.93,
+        "itl_p95": 16.44,
+        "itl_p99": 17.26,
+        "e2e_p50": 2529.2,
+        "e2e_p99": 3878.2
+      }
+    },
+    {
+      "case": "input-4096-c3",
+      "group": "regular",
+      "dataset": "random-ids",
+      "num_prompts": 12,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 4096,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 12,
+        "wall_s": 20.2,
+        "req_tps": 0.984,
+        "in_tps": 4028.5,
+        "out_tps": 503.56,
+        "ttft_p50": 355.5,
+        "ttft_p90": 965.4,
+        "ttft_p99": 973.9,
+        "tpot_p50": 4.61,
+        "tpot_p90": 6.18,
+        "tpot_p99": 6.49,
+        "itl_p50": 2.28,
+        "itl_p95": 11.56,
+        "itl_p99": 38.82,
+        "e2e_p50": 2832.8,
+        "e2e_p99": 4225.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 12,
+        "wall_s": 21.1,
+        "req_tps": 0.932,
+        "in_tps": 3819.3,
+        "out_tps": 477.42,
+        "ttft_p50": 505.9,
+        "ttft_p90": 1108.1,
+        "ttft_p99": 1135.7,
+        "tpot_p50": 4.08,
+        "tpot_p90": 6.96,
+        "tpot_p99": 7.25,
+        "itl_p50": 3.08,
+        "itl_p95": 17.35,
+        "itl_p99": 18.67,
+        "e2e_p50": 2784.2,
+        "e2e_p99": 4334.3
+      }
+    },
+    {
+      "case": "input-4096-c6",
+      "group": "regular",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 4096,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 20.0,
+        "req_tps": 1.448,
+        "in_tps": 5931.7,
+        "out_tps": 741.46,
+        "ttft_p50": 426.7,
+        "ttft_p90": 1953.1,
+        "ttft_p99": 1963.0,
+        "tpot_p50": 5.88,
+        "tpot_p90": 9.69,
+        "tpot_p99": 10.66,
+        "itl_p50": 2.46,
+        "itl_p95": 14.6,
+        "itl_p99": 67.85,
+        "e2e_p50": 3515.1,
+        "e2e_p99": 6771.3
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 23.5,
+        "req_tps": 1.147,
+        "in_tps": 4697.5,
+        "out_tps": 587.18,
+        "ttft_p50": 1153.2,
+        "ttft_p90": 1930.2,
+        "ttft_p99": 2117.6,
+        "tpot_p50": 5.97,
+        "tpot_p90": 8.49,
+        "tpot_p99": 8.63,
+        "itl_p50": 3.9,
+        "itl_p95": 21.54,
+        "itl_p99": 23.02,
+        "e2e_p50": 4514.1,
+        "e2e_p99": 5506.6
+      }
+    },
+    {
+      "case": "input-4096-c12",
+      "group": "regular",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 4096,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 29.2,
+        "req_tps": 1.662,
+        "in_tps": 6808.6,
+        "out_tps": 851.07,
+        "ttft_p50": 1079.2,
+        "ttft_p90": 3147.0,
+        "ttft_p99": 5058.4,
+        "tpot_p50": 9.84,
+        "tpot_p90": 16.96,
+        "tpot_p99": 20.32,
+        "itl_p50": 3.47,
+        "itl_p95": 34.87,
+        "itl_p99": 104.6,
+        "e2e_p50": 6406.2,
+        "e2e_p99": 13624.5
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 26.5,
+        "req_tps": 1.979,
+        "in_tps": 8106.9,
+        "out_tps": 1013.37,
+        "ttft_p50": 1430.4,
+        "ttft_p90": 3609.4,
+        "ttft_p99": 4606.5,
+        "tpot_p50": 6.65,
+        "tpot_p90": 10.21,
+        "tpot_p99": 12.52,
+        "itl_p50": 4.47,
+        "itl_p95": 25.71,
+        "itl_p99": 26.89,
+        "e2e_p50": 5093.9,
+        "e2e_p99": 10248.2
+      }
+    },
+    {
+      "case": "input-32768-c1",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 32.1,
+        "req_tps": 0.28,
+        "in_tps": 9165.7,
+        "out_tps": 143.21,
+        "ttft_p50": 2711.4,
+        "ttft_p90": 2718.4,
+        "ttft_p99": 2723.2,
+        "tpot_p50": 1.67,
+        "tpot_p90": 1.82,
+        "tpot_p99": 1.9,
+        "itl_p50": 1.44,
+        "itl_p95": 2.85,
+        "itl_p99": 8.56,
+        "e2e_p50": 3567.4,
+        "e2e_p99": 3680.8
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 40.6,
+        "req_tps": 0.201,
+        "in_tps": 6573.3,
+        "out_tps": 102.71,
+        "ttft_p50": 2845.5,
+        "ttft_p90": 2849.1,
+        "ttft_p99": 2851.0,
+        "tpot_p50": 3.39,
+        "tpot_p90": 6.12,
+        "tpot_p99": 6.77,
+        "itl_p50": 2.84,
+        "itl_p95": 15.0,
+        "itl_p99": 17.08,
+        "e2e_p50": 4578.4,
+        "e2e_p99": 6304.1
+      }
+    },
+    {
+      "case": "input-32768-c3",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 9,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 38.9,
+        "req_tps": 0.314,
+        "in_tps": 10279.0,
+        "out_tps": 160.61,
+        "ttft_p50": 3091.5,
+        "ttft_p90": 8099.7,
+        "ttft_p99": 8118.1,
+        "tpot_p50": 6.83,
+        "tpot_p90": 18.39,
+        "tpot_p99": 20.83,
+        "itl_p50": 1.99,
+        "itl_p95": 6.14,
+        "itl_p99": 61.44,
+        "e2e_p50": 9170.5,
+        "e2e_p99": 18338.8
+      },
+      "p": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 40.0,
+        "req_tps": 0.304,
+        "in_tps": 9946.7,
+        "out_tps": 155.42,
+        "ttft_p50": 6309.2,
+        "ttft_p90": 7245.4,
+        "ttft_p99": 8699.9,
+        "tpot_p50": 3.13,
+        "tpot_p90": 6.03,
+        "tpot_p99": 8.37,
+        "itl_p50": 2.87,
+        "itl_p95": 15.74,
+        "itl_p99": 17.03,
+        "e2e_p50": 8386.6,
+        "e2e_p99": 10772.7
+      }
+    },
+    {
+      "case": "input-32768-c6",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 64.4,
+        "req_tps": 0.337,
+        "in_tps": 11034.4,
+        "out_tps": 172.41,
+        "ttft_p50": 2725.6,
+        "ttft_p90": 11995.9,
+        "ttft_p99": 15817.4,
+        "tpot_p50": 28.61,
+        "tpot_p90": 34.34,
+        "tpot_p99": 38.35,
+        "itl_p50": 2.46,
+        "itl_p95": 62.02,
+        "itl_p99": 392.02,
+        "e2e_p50": 17539.2,
+        "e2e_p99": 31574.8
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 62.7,
+        "req_tps": 0.348,
+        "in_tps": 11391.2,
+        "out_tps": 177.99,
+        "ttft_p50": 14559.8,
+        "ttft_p90": 15226.2,
+        "ttft_p99": 16941.7,
+        "tpot_p50": 2.99,
+        "tpot_p90": 6.67,
+        "tpot_p99": 7.41,
+        "itl_p50": 2.81,
+        "itl_p95": 8.75,
+        "itl_p99": 17.28,
+        "e2e_p50": 16250.1,
+        "e2e_p99": 18736.9
+      }
+    },
+    {
+      "case": "input-32768-c12",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 115.7,
+        "req_tps": 0.343,
+        "in_tps": 11234.5,
+        "out_tps": 175.54,
+        "ttft_p50": 5963.8,
+        "ttft_p90": 23315.6,
+        "ttft_p99": 32875.6,
+        "tpot_p50": 45.71,
+        "tpot_p90": 77.91,
+        "tpot_p99": 101.08,
+        "itl_p50": 3.43,
+        "itl_p95": 125.9,
+        "itl_p99": 841.57,
+        "e2e_p50": 31755.3,
+        "e2e_p99": 62583.4
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 113.2,
+        "req_tps": 0.353,
+        "in_tps": 11559.7,
+        "out_tps": 180.62,
+        "ttft_p50": 31493.7,
+        "ttft_p90": 31855.3,
+        "ttft_p99": 33158.4,
+        "tpot_p50": 3.05,
+        "tpot_p90": 4.02,
+        "tpot_p99": 7.45,
+        "itl_p50": 2.77,
+        "itl_p95": 8.02,
+        "itl_p99": 16.58,
+        "e2e_p50": 33057.7,
+        "e2e_p99": 35533.5
+      }
+    },
+    {
+      "case": "input-65536-c1",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 65536,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 55.9,
+        "req_tps": 0.142,
+        "in_tps": 9292.5,
+        "out_tps": 72.6,
+        "ttft_p50": 5917.5,
+        "ttft_p90": 5923.5,
+        "ttft_p99": 5928.4,
+        "tpot_p50": 1.66,
+        "tpot_p90": 3.42,
+        "tpot_p99": 4.03,
+        "itl_p50": 1.48,
+        "itl_p95": 5.08,
+        "itl_p99": 8.78,
+        "e2e_p50": 6765.5,
+        "e2e_p99": 7976.1
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 59.8,
+        "req_tps": 0.131,
+        "in_tps": 8561.7,
+        "out_tps": 66.89,
+        "ttft_p50": 5790.2,
+        "ttft_p90": 5793.5,
+        "ttft_p99": 5795.1,
+        "tpot_p50": 3.1,
+        "tpot_p90": 4.75,
+        "tpot_p99": 5.1,
+        "itl_p50": 2.88,
+        "itl_p95": 8.35,
+        "itl_p99": 17.48,
+        "e2e_p50": 7376.2,
+        "e2e_p99": 8400.7
+      }
+    },
+    {
+      "case": "input-65536-c3",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 9,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 65536,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 70.4,
+        "req_tps": 0.159,
+        "in_tps": 10389.8,
+        "out_tps": 81.17,
+        "ttft_p50": 6280.6,
+        "ttft_p90": 13310.3,
+        "ttft_p99": 17294.5,
+        "tpot_p50": 24.52,
+        "tpot_p90": 30.08,
+        "tpot_p99": 46.02,
+        "itl_p50": 2.0,
+        "itl_p95": 4.0,
+        "itl_p99": 380.4,
+        "e2e_p50": 18855.9,
+        "e2e_p99": 30256.0
+      },
+      "p": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 69.2,
+        "req_tps": 0.163,
+        "in_tps": 10661.6,
+        "out_tps": 83.29,
+        "ttft_p50": 15698.2,
+        "ttft_p90": 16120.9,
+        "ttft_p99": 17516.3,
+        "tpot_p50": 2.97,
+        "tpot_p90": 4.25,
+        "tpot_p99": 7.06,
+        "itl_p50": 2.74,
+        "itl_p95": 8.32,
+        "itl_p99": 16.83,
+        "e2e_p50": 17249.6,
+        "e2e_p99": 19078.1
+      }
+    },
+    {
+      "case": "input-65536-c6",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 65536,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 127.5,
+        "req_tps": 0.16,
+        "in_tps": 10455.9,
+        "out_tps": 81.69,
+        "ttft_p50": 6315.5,
+        "ttft_p90": 25758.1,
+        "ttft_p99": 34472.4,
+        "tpot_p50": 48.65,
+        "tpot_p90": 76.57,
+        "tpot_p99": 115.2,
+        "itl_p50": 2.6,
+        "itl_p95": 15.9,
+        "itl_p99": 925.22,
+        "e2e_p50": 36829.7,
+        "e2e_p99": 68238.0
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 118.4,
+        "req_tps": 0.173,
+        "in_tps": 11318.6,
+        "out_tps": 88.43,
+        "ttft_p50": 32572.5,
+        "ttft_p90": 32697.6,
+        "ttft_p99": 34465.5,
+        "tpot_p50": 3.05,
+        "tpot_p90": 4.6,
+        "tpot_p99": 5.14,
+        "itl_p50": 2.78,
+        "itl_p95": 7.9,
+        "itl_p99": 16.64,
+        "e2e_p50": 34066.8,
+        "e2e_p99": 36187.5
+      }
+    },
+    {
+      "case": "input-65536-c12",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 65536,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 234.7,
+        "req_tps": 0.163,
+        "in_tps": 10698.0,
+        "out_tps": 83.58,
+        "ttft_p50": 15590.8,
+        "ttft_p90": 50412.9,
+        "ttft_p99": 70110.5,
+        "tpot_p50": 84.66,
+        "tpot_p90": 179.04,
+        "tpot_p99": 215.16,
+        "itl_p50": 3.71,
+        "itl_p95": 74.94,
+        "itl_p99": 1903.97,
+        "e2e_p50": 66937.5,
+        "e2e_p99": 155634.1
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 220.5,
+        "req_tps": 0.174,
+        "in_tps": 11429.2,
+        "out_tps": 89.29,
+        "ttft_p50": 66543.1,
+        "ttft_p90": 66762.5,
+        "ttft_p99": 68139.3,
+        "tpot_p50": 3.09,
+        "tpot_p90": 3.76,
+        "tpot_p99": 6.73,
+        "itl_p50": 2.77,
+        "itl_p95": 6.66,
+        "itl_p99": 16.72,
+        "e2e_p50": 68051.4,
+        "e2e_p99": 70715.4
+      }
+    },
+    {
+      "case": "input-131072-c1",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 131072,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 119.9,
+        "req_tps": 0.061,
+        "in_tps": 8011.5,
+        "out_tps": 31.29,
+        "ttft_p50": 13815.7,
+        "ttft_p90": 13817.7,
+        "ttft_p99": 13818.5,
+        "tpot_p50": 5.14,
+        "tpot_p90": 5.22,
+        "tpot_p99": 5.24,
+        "itl_p50": 4.49,
+        "itl_p95": 8.98,
+        "itl_p99": 9.07,
+        "e2e_p50": 16439.5,
+        "e2e_p99": 16490.0
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 121.9,
+        "req_tps": 0.059,
+        "in_tps": 7726.4,
+        "out_tps": 30.18,
+        "ttft_p50": 12048.8,
+        "ttft_p90": 12054.1,
+        "ttft_p99": 12054.2,
+        "tpot_p50": 9.74,
+        "tpot_p90": 10.1,
+        "tpot_p99": 10.25,
+        "itl_p50": 8.74,
+        "itl_p95": 17.79,
+        "itl_p99": 20.0,
+        "e2e_p50": 17027.4,
+        "e2e_p99": 17288.6
+      }
+    },
+    {
+      "case": "input-131072-c3",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 9,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 131072,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 157.1,
+        "req_tps": 0.067,
+        "in_tps": 8736.3,
+        "out_tps": 34.13,
+        "ttft_p50": 13824.3,
+        "ttft_p90": 30686.2,
+        "ttft_p99": 40346.3,
+        "tpot_p50": 59.55,
+        "tpot_p90": 87.85,
+        "tpot_p99": 88.5,
+        "itl_p50": 6.37,
+        "itl_p95": 12.81,
+        "itl_p99": 183.97,
+        "e2e_p50": 45094.8,
+        "e2e_p99": 71705.8
+      },
+      "p": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 132.8,
+        "req_tps": 0.08,
+        "in_tps": 10496.1,
+        "out_tps": 41.0,
+        "ttft_p50": 30511.9,
+        "ttft_p90": 32160.1,
+        "ttft_p99": 35978.0,
+        "tpot_p50": 10.1,
+        "tpot_p90": 10.34,
+        "tpot_p99": 10.38,
+        "itl_p50": 8.85,
+        "itl_p95": 18.11,
+        "itl_p99": 19.99,
+        "e2e_p50": 35652.8,
+        "e2e_p99": 40558.3
+      }
+    },
+    {
+      "case": "input-131072-c6",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 131072,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 284.2,
+        "req_tps": 0.069,
+        "in_tps": 8999.6,
+        "out_tps": 35.15,
+        "ttft_p50": 13835.2,
+        "ttft_p90": 59673.3,
+        "ttft_p99": 80442.8,
+        "tpot_p50": 142.11,
+        "tpot_p90": 170.77,
+        "tpot_p99": 192.65,
+        "itl_p50": 8.2,
+        "itl_p95": 16.63,
+        "itl_p99": 6720.67,
+        "e2e_p50": 87110.2,
+        "e2e_p99": 154156.6
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 240.3,
+        "req_tps": 0.082,
+        "in_tps": 10749.6,
+        "out_tps": 41.99,
+        "ttft_p50": 66074.1,
+        "ttft_p90": 67329.6,
+        "ttft_p99": 71229.8,
+        "tpot_p50": 9.65,
+        "tpot_p90": 10.38,
+        "tpot_p99": 10.62,
+        "itl_p50": 8.87,
+        "itl_p95": 18.2,
+        "itl_p99": 20.0,
+        "e2e_p50": 70893.1,
+        "e2e_p99": 75561.7
+      }
+    },
+    {
+      "case": "input-131072-c12",
+      "group": "long",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 131072,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 541.9,
+        "req_tps": 0.069,
+        "in_tps": 9093.1,
+        "out_tps": 35.52,
+        "ttft_p50": 28552.1,
+        "ttft_p90": 117571.6,
+        "ttft_p99": 163447.4,
+        "tpot_p50": 255.51,
+        "tpot_p90": 323.49,
+        "tpot_p99": 515.4,
+        "itl_p50": 11.97,
+        "itl_p95": 24.39,
+        "itl_p99": 6729.03,
+        "e2e_p50": 172898.9,
+        "e2e_p99": 308375.0
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 455.2,
+        "req_tps": 0.083,
+        "in_tps": 10879.7,
+        "out_tps": 42.5,
+        "ttft_p50": 137563.2,
+        "ttft_p90": 139062.2,
+        "ttft_p99": 142351.5,
+        "tpot_p50": 9.81,
+        "tpot_p90": 10.35,
+        "tpot_p99": 10.69,
+        "itl_p50": 8.8,
+        "itl_p95": 18.03,
+        "itl_p99": 19.99,
+        "e2e_p50": 142461.7,
+        "e2e_p99": 147564.2
+      }
+    },
+    {
+      "case": "decode-c1",
+      "group": "decode",
+      "dataset": "random-ids",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 1024,
+      "output_len": 2048,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 35.4,
+        "req_tps": 0.215,
+        "in_tps": 219.9,
+        "out_tps": 439.88,
+        "ttft_p50": 167.4,
+        "ttft_p90": 168.7,
+        "ttft_p99": 169.3,
+        "tpot_p50": 2.01,
+        "tpot_p90": 2.96,
+        "tpot_p99": 2.98,
+        "itl_p50": 1.44,
+        "itl_p95": 8.08,
+        "itl_p99": 8.43,
+        "e2e_p50": 4281.6,
+        "e2e_p99": 6270.8
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 59.9,
+        "req_tps": 0.114,
+        "in_tps": 116.9,
+        "out_tps": 233.85,
+        "ttft_p50": 247.8,
+        "ttft_p90": 260.2,
+        "ttft_p99": 262.2,
+        "tpot_p50": 3.81,
+        "tpot_p90": 5.79,
+        "tpot_p99": 5.96,
+        "itl_p50": 2.96,
+        "itl_p95": 8.74,
+        "itl_p99": 17.27,
+        "e2e_p50": 8057.4,
+        "e2e_p99": 12460.2
+      }
+    },
+    {
+      "case": "prefill-c1",
+      "group": "prefill",
+      "dataset": "random-ids",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 32,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 26.9,
+        "req_tps": 0.355,
+        "in_tps": 11642.4,
+        "out_tps": 11.37,
+        "ttft_p50": 2706.6,
+        "ttft_p90": 2711.5,
+        "ttft_p99": 2713.3,
+        "tpot_p50": 2.84,
+        "tpot_p90": 4.44,
+        "tpot_p99": 4.57,
+        "itl_p50": 1.68,
+        "itl_p95": 8.58,
+        "itl_p99": 8.73,
+        "e2e_p50": 2797.7,
+        "e2e_p99": 2848.4
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 28.8,
+        "req_tps": 0.328,
+        "in_tps": 10760.6,
+        "out_tps": 10.51,
+        "ttft_p50": 2850.3,
+        "ttft_p90": 2858.8,
+        "ttft_p99": 2863.1,
+        "tpot_p50": 5.95,
+        "tpot_p90": 7.3,
+        "tpot_p99": 7.64,
+        "itl_p50": 3.39,
+        "itl_p95": 16.88,
+        "itl_p99": 17.17,
+        "e2e_p50": 3036.4,
+        "e2e_p99": 3086.8
+      }
+    },
+    {
+      "case": "decode-c6",
+      "group": "decode",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 1024,
+      "output_len": 2048,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 32.3,
+        "req_tps": 0.727,
+        "in_tps": 744.3,
+        "out_tps": 1488.7,
+        "ttft_p50": 174.1,
+        "ttft_p90": 563.8,
+        "ttft_p99": 571.5,
+        "tpot_p50": 3.24,
+        "tpot_p90": 5.18,
+        "tpot_p99": 5.67,
+        "itl_p50": 2.44,
+        "itl_p95": 7.63,
+        "itl_p99": 15.06,
+        "e2e_p50": 7194.3,
+        "e2e_p99": 11840.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 50.1,
+        "req_tps": 0.429,
+        "in_tps": 439.2,
+        "out_tps": 878.33,
+        "ttft_p50": 521.2,
+        "ttft_p90": 723.0,
+        "ttft_p99": 723.4,
+        "tpot_p50": 4.07,
+        "tpot_p90": 7.59,
+        "tpot_p99": 8.64,
+        "itl_p50": 3.85,
+        "itl_p95": 11.37,
+        "itl_p99": 22.96,
+        "e2e_p50": 8959.8,
+        "e2e_p99": 17998.2
+      }
+    },
+    {
+      "case": "prefill-c6",
+      "group": "prefill",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 32,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 59.4,
+        "req_tps": 0.366,
+        "in_tps": 11997.5,
+        "out_tps": 11.72,
+        "ttft_p50": 5567.2,
+        "ttft_p90": 11974.8,
+        "ttft_p99": 15785.5,
+        "tpot_p50": 301.67,
+        "tpot_p90": 515.67,
+        "tpot_p99": 838.85,
+        "itl_p50": 5.93,
+        "itl_p95": 2344.32,
+        "itl_p99": 5034.55,
+        "e2e_p50": 16316.1,
+        "e2e_p99": 32225.2
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 61.0,
+        "req_tps": 0.357,
+        "in_tps": 11683.0,
+        "out_tps": 11.41,
+        "ttft_p50": 16509.3,
+        "ttft_p90": 16620.4,
+        "ttft_p99": 17137.3,
+        "tpot_p50": 5.92,
+        "tpot_p90": 9.45,
+        "tpot_p99": 12.74,
+        "itl_p50": 3.35,
+        "itl_p95": 16.74,
+        "itl_p99": 17.14,
+        "e2e_p50": 16736.4,
+        "e2e_p99": 17311.0
+      }
+    },
+    {
+      "case": "decode-c12",
+      "group": "decode",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 1024,
+      "output_len": 2048,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 48.6,
+        "req_tps": 0.88,
+        "in_tps": 900.7,
+        "out_tps": 1801.41,
+        "ttft_p50": 920.5,
+        "ttft_p90": 1663.2,
+        "ttft_p99": 3648.1,
+        "tpot_p50": 4.44,
+        "tpot_p90": 8.05,
+        "tpot_p99": 9.5,
+        "itl_p50": 3.49,
+        "itl_p95": 18.0,
+        "itl_p99": 25.41,
+        "e2e_p50": 10351.7,
+        "e2e_p99": 20516.6
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 58.1,
+        "req_tps": 0.714,
+        "in_tps": 731.3,
+        "out_tps": 1462.51,
+        "ttft_p50": 865.9,
+        "ttft_p90": 5312.6,
+        "ttft_p99": 7589.7,
+        "tpot_p50": 5.14,
+        "tpot_p90": 9.27,
+        "tpot_p99": 10.77,
+        "itl_p50": 4.52,
+        "itl_p95": 13.67,
+        "itl_p99": 27.23,
+        "e2e_p50": 13047.7,
+        "e2e_p99": 23921.5
+      }
+    },
+    {
+      "case": "prefill-c12",
+      "group": "prefill",
+      "dataset": "random-ids",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 32,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 108.9,
+        "req_tps": 0.367,
+        "in_tps": 12036.5,
+        "out_tps": 11.75,
+        "ttft_p50": 8092.5,
+        "ttft_p90": 23278.0,
+        "ttft_p99": 31765.6,
+        "tpot_p50": 701.12,
+        "tpot_p90": 1046.53,
+        "tpot_p99": 1503.38,
+        "itl_p50": 20.52,
+        "itl_p95": 5036.55,
+        "itl_p99": 7731.34,
+        "e2e_p50": 30235.4,
+        "e2e_p99": 57895.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 111.6,
+        "req_tps": 0.358,
+        "in_tps": 11721.6,
+        "out_tps": 11.45,
+        "ttft_p50": 33064.5,
+        "ttft_p90": 33269.6,
+        "ttft_p99": 33784.5,
+        "tpot_p50": 7.27,
+        "tpot_p90": 11.49,
+        "tpot_p99": 13.25,
+        "itl_p50": 5.42,
+        "itl_p95": 16.91,
+        "itl_p99": 17.49,
+        "e2e_p50": 33279.7,
+        "e2e_p99": 34030.7
+      }
+    },
+    {
+      "case": "shared-c1",
+      "group": "shared",
+      "dataset": "generated-shared-prefix",
+      "num_prompts": 6,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 26.4,
+        "req_tps": 0.457,
+        "in_tps": 15315.4,
+        "out_tps": 233.74,
+        "ttft_p50": 523.2,
+        "ttft_p90": 2913.2,
+        "ttft_p99": 2928.7,
+        "tpot_p50": 1.51,
+        "tpot_p90": 2.1,
+        "tpot_p99": 2.64,
+        "itl_p50": 1.43,
+        "itl_p95": 2.89,
+        "itl_p99": 8.62,
+        "e2e_p50": 1595.7,
+        "e2e_p99": 3691.2
+      },
+      "p": {
+        "status": "ok",
+        "completed": 6,
+        "wall_s": 31.7,
+        "req_tps": 0.335,
+        "in_tps": 11239.0,
+        "out_tps": 171.53,
+        "ttft_p50": 583.1,
+        "ttft_p90": 3073.9,
+        "ttft_p99": 3172.3,
+        "tpot_p50": 2.85,
+        "tpot_p90": 3.59,
+        "tpot_p99": 4.13,
+        "itl_p50": 2.7,
+        "itl_p95": 6.66,
+        "itl_p99": 16.17,
+        "e2e_p50": 2041.4,
+        "e2e_p99": 5084.5
+      }
+    },
+    {
+      "case": "shared-c6",
+      "group": "shared",
+      "dataset": "generated-shared-prefix",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 27.7,
+        "req_tps": 1.197,
+        "in_tps": 40006.2,
+        "out_tps": 612.67,
+        "ttft_p50": 2328.1,
+        "ttft_p90": 5380.5,
+        "ttft_p99": 5385.4,
+        "tpot_p50": 2.68,
+        "tpot_p90": 4.44,
+        "tpot_p99": 8.65,
+        "itl_p50": 2.38,
+        "itl_p95": 3.58,
+        "itl_p99": 14.64,
+        "e2e_p50": 3665.8,
+        "e2e_p99": 9592.4
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 28.2,
+        "req_tps": 1.189,
+        "in_tps": 39744.5,
+        "out_tps": 608.66,
+        "ttft_p50": 1731.6,
+        "ttft_p90": 5530.4,
+        "ttft_p99": 5582.5,
+        "tpot_p50": 3.47,
+        "tpot_p90": 3.69,
+        "tpot_p99": 6.57,
+        "itl_p50": 3.23,
+        "itl_p95": 6.67,
+        "itl_p99": 16.97,
+        "e2e_p50": 3693.8,
+        "e2e_p99": 7411.4
+      }
+    },
+    {
+      "case": "shared-c12",
+      "group": "shared",
+      "dataset": "generated-shared-prefix",
+      "num_prompts": 36,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 37.9,
+        "req_tps": 1.525,
+        "in_tps": 51151.6,
+        "out_tps": 780.65,
+        "ttft_p50": 4823.8,
+        "ttft_p90": 7609.8,
+        "ttft_p99": 7615.8,
+        "tpot_p50": 3.47,
+        "tpot_p90": 7.92,
+        "tpot_p99": 14.95,
+        "itl_p50": 3.27,
+        "itl_p95": 4.94,
+        "itl_p99": 19.77,
+        "e2e_p50": 6953.9,
+        "e2e_p99": 11982.4
+      },
+      "p": {
+        "status": "ok",
+        "completed": 36,
+        "wall_s": 34.0,
+        "req_tps": 1.891,
+        "in_tps": 63428.0,
+        "out_tps": 968.01,
+        "ttft_p50": 3112.1,
+        "ttft_p90": 7324.4,
+        "ttft_p99": 8338.6,
+        "tpot_p50": 3.67,
+        "tpot_p90": 4.69,
+        "tpot_p99": 8.94,
+        "itl_p50": 3.54,
+        "itl_p95": 6.67,
+        "itl_p99": 21.52,
+        "e2e_p50": 5171.7,
+        "e2e_p99": 10100.5
+      }
+    },
+    {
+      "case": "mixed-rps1",
+      "group": "mixed",
+      "dataset": "random-ids",
+      "num_prompts": 60,
+      "max_concurrency": "unlimited",
+      "request_rate": "1",
+      "input_len": 32768,
+      "output_len": 1024,
+      "s": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 112.1,
+        "req_tps": 0.589,
+        "in_tps": 10166.9,
+        "out_tps": 282.63,
+        "ttft_p50": 21292.3,
+        "ttft_p90": 45045.8,
+        "ttft_p99": 47021.8,
+        "tpot_p50": 30.1,
+        "tpot_p90": 65.54,
+        "tpot_p99": 105.45,
+        "itl_p50": 3.53,
+        "itl_p95": 62.93,
+        "itl_p99": 773.84,
+        "e2e_p50": 42259.9,
+        "e2e_p99": 65600.3
+      },
+      "p": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 106.6,
+        "req_tps": 0.625,
+        "in_tps": 10788.9,
+        "out_tps": 299.92,
+        "ttft_p50": 14370.2,
+        "ttft_p90": 35008.2,
+        "ttft_p99": 40155.9,
+        "tpot_p50": 3.77,
+        "tpot_p90": 7.29,
+        "tpot_p99": 9.94,
+        "itl_p50": 2.94,
+        "itl_p95": 15.3,
+        "itl_p99": 18.08,
+        "e2e_p50": 16041.5,
+        "e2e_p99": 42987.4
+      }
+    },
+    {
+      "case": "mixed-rps4",
+      "group": "mixed",
+      "dataset": "random-ids",
+      "num_prompts": 60,
+      "max_concurrency": "unlimited",
+      "request_rate": "4",
+      "input_len": 32768,
+      "output_len": 1024,
+      "s": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 98.7,
+        "req_tps": 0.662,
+        "in_tps": 9815.0,
+        "out_tps": 357.87,
+        "ttft_p50": 31836.4,
+        "ttft_p90": 63974.4,
+        "ttft_p99": 70600.6,
+        "tpot_p50": 26.3,
+        "tpot_p90": 50.27,
+        "tpot_p99": 67.75,
+        "itl_p50": 3.56,
+        "itl_p95": 62.44,
+        "itl_p99": 549.01,
+        "e2e_p50": 47512.0,
+        "e2e_p99": 77300.6
+      },
+      "p": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 84.9,
+        "req_tps": 0.78,
+        "in_tps": 11553.5,
+        "out_tps": 421.25,
+        "ttft_p50": 28377.6,
+        "ttft_p90": 54374.5,
+        "ttft_p99": 59810.2,
+        "tpot_p50": 4.15,
+        "tpot_p90": 7.44,
+        "tpot_p99": 8.34,
+        "itl_p50": 3.04,
+        "itl_p95": 16.42,
+        "itl_p99": 20.11,
+        "e2e_p50": 30334.8,
+        "e2e_p99": 61496.2
+      }
+    },
+    {
+      "case": "mixed-burst-c12",
+      "group": "mixed",
+      "dataset": "random-ids",
+      "num_prompts": 60,
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "input_len": 32768,
+      "output_len": 1024,
+      "s": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 107.9,
+        "req_tps": 0.617,
+        "in_tps": 10297.5,
+        "out_tps": 329.4,
+        "ttft_p50": 2839.2,
+        "ttft_p90": 9791.1,
+        "ttft_p99": 16038.5,
+        "tpot_p50": 25.49,
+        "tpot_p90": 58.47,
+        "tpot_p99": 106.88,
+        "itl_p50": 3.52,
+        "itl_p95": 62.76,
+        "itl_p99": 547.94,
+        "e2e_p50": 17938.3,
+        "e2e_p99": 51310.4
+      },
+      "p": {
+        "status": "ok",
+        "completed": 60,
+        "wall_s": 96.3,
+        "req_tps": 0.697,
+        "in_tps": 11641.0,
+        "out_tps": 372.38,
+        "ttft_p50": 14408.0,
+        "ttft_p90": 17800.2,
+        "ttft_p99": 19378.5,
+        "tpot_p50": 3.8,
+        "tpot_p90": 7.08,
+        "tpot_p99": 8.95,
+        "itl_p50": 2.97,
+        "itl_p95": 10.63,
+        "itl_p99": 18.57,
+        "e2e_p50": 16798.4,
+        "e2e_p99": 24324.6
+      }
+    },
+    {
+      "case": "input-250000-c1",
+      "group": "extreme",
+      "dataset": "random-ids",
+      "num_prompts": 3,
+      "max_concurrency": "1",
+      "request_rate": "inf",
+      "input_len": 250000,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 3,
+        "wall_s": 150.4,
+        "req_tps": 0.028,
+        "in_tps": 6943.8,
+        "out_tps": 14.22,
+        "ttft_p50": 33395.0,
+        "ttft_p90": 33398.1,
+        "ttft_p99": 33398.8,
+        "tpot_p50": 5.02,
+        "tpot_p90": 5.4,
+        "tpot_p99": 5.48,
+        "itl_p50": 4.66,
+        "itl_p95": 9.34,
+        "itl_p99": 9.43,
+        "e2e_p50": 35964.9,
+        "e2e_p99": 36195.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 3,
+        "wall_s": 119.5,
+        "req_tps": 0.035,
+        "in_tps": 8639.5,
+        "out_tps": 17.69,
+        "ttft_p50": 24726.6,
+        "ttft_p90": 24735.5,
+        "ttft_p99": 24737.5,
+        "tpot_p50": 9.79,
+        "tpot_p90": 10.23,
+        "tpot_p99": 10.32,
+        "itl_p50": 8.7,
+        "itl_p95": 17.87,
+        "itl_p99": 19.99,
+        "e2e_p50": 29615.6,
+        "e2e_p99": 30000.0
+      }
+    },
+    {
+      "case": "input-250000-c3",
+      "group": "extreme",
+      "dataset": "random-ids",
+      "num_prompts": 9,
+      "max_concurrency": "3",
+      "request_rate": "inf",
+      "input_len": 250000,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 351.0,
+        "req_tps": 0.029,
+        "in_tps": 7279.4,
+        "out_tps": 14.91,
+        "ttft_p50": 33407.4,
+        "ttft_p90": 74215.5,
+        "ttft_p99": 97513.2,
+        "tpot_p50": 69.87,
+        "tpot_p90": 268.04,
+        "tpot_p99": 269.1,
+        "itl_p50": 4.64,
+        "itl_p95": 13.94,
+        "itl_p99": 184.43,
+        "e2e_p50": 101937.2,
+        "e2e_p99": 170970.7
+      },
+      "p": {
+        "status": "ok",
+        "completed": 9,
+        "wall_s": 255.4,
+        "req_tps": 0.041,
+        "in_tps": 10137.7,
+        "out_tps": 20.76,
+        "ttft_p50": 68963.1,
+        "ttft_p90": 71531.8,
+        "ttft_p99": 73966.0,
+        "tpot_p50": 7.69,
+        "tpot_p90": 9.34,
+        "tpot_p99": 9.96,
+        "itl_p50": 8.05,
+        "itl_p95": 17.71,
+        "itl_p99": 19.99,
+        "e2e_p50": 73504.5,
+        "e2e_p99": 76725.5
+      }
+    },
+    {
+      "case": "input-250000-c6",
+      "group": "extreme",
+      "dataset": "random-ids",
+      "num_prompts": 18,
+      "max_concurrency": "6",
+      "request_rate": "inf",
+      "input_len": 250000,
+      "output_len": 512,
+      "s": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 656.7,
+        "req_tps": 0.029,
+        "in_tps": 7327.6,
+        "out_tps": 15.01,
+        "ttft_p50": 34073.7,
+        "ttft_p90": 144148.9,
+        "ttft_p99": 194389.3,
+        "tpot_p50": 269.1,
+        "tpot_p90": 466.01,
+        "tpot_p99": 521.65,
+        "itl_p50": 5.84,
+        "itl_p95": 18.75,
+        "itl_p99": 5671.0,
+        "e2e_p50": 204654.7,
+        "e2e_p99": 367130.3
+      },
+      "p": {
+        "status": "ok",
+        "completed": 18,
+        "wall_s": 478.1,
+        "req_tps": 0.041,
+        "in_tps": 10146.1,
+        "out_tps": 20.78,
+        "ttft_p50": 141838.6,
+        "ttft_p90": 144407.2,
+        "ttft_p99": 147311.8,
+        "tpot_p50": 7.67,
+        "tpot_p90": 9.84,
+        "tpot_p99": 10.03,
+        "itl_p50": 8.0,
+        "itl_p95": 17.5,
+        "itl_p99": 19.98,
+        "e2e_p50": 146448.9,
+        "e2e_p99": 150567.8
+      }
+    }
+  ],
+  "mixed": {
+    "mixed-rps1": {
+      "single": {
+        "short": {
+          "n": 13,
+          "ttft_p50": 18917.2,
+          "ttft_p95": 45794.6,
+          "tpot_p50": 43.65,
+          "tpot_p95": 126.53,
+          "e2e_p50": 34690.0,
+          "e2e_p95": 48138.0
+        },
+        "mid": {
+          "n": 27,
+          "ttft_p50": 25299.1,
+          "ttft_p95": 46727.4,
+          "tpot_p50": 26.75,
+          "tpot_p95": 70.97,
+          "e2e_p50": 44045.0,
+          "e2e_p95": 56165.0
+        },
+        "long": {
+          "n": 20,
+          "ttft_p50": 20965.7,
+          "ttft_p95": 45388.1,
+          "tpot_p50": 27.98,
+          "tpot_p95": 65.49,
+          "e2e_p50": 38817.0,
+          "e2e_p95": 63707.0
+        }
+      },
+      "pd": {
+        "short": {
+          "n": 13,
+          "ttft_p50": 12890.5,
+          "ttft_p95": 39782.8,
+          "tpot_p50": 5.16,
+          "tpot_p95": 8.5,
+          "e2e_p50": 13880.0,
+          "e2e_p95": 42379.0
+        },
+        "mid": {
+          "n": 27,
+          "ttft_p50": 17049.1,
+          "ttft_p95": 36763.7,
+          "tpot_p50": 3.88,
+          "tpot_p95": 8.67,
+          "e2e_p50": 17566.0,
+          "e2e_p95": 40375.0
+        },
+        "long": {
+          "n": 20,
+          "ttft_p50": 14304.6,
+          "ttft_p95": 36137.9,
+          "tpot_p50": 3.33,
+          "tpot_p95": 6.63,
+          "e2e_p50": 16779.0,
+          "e2e_p95": 37214.0
+        }
+      }
+    },
+    "mixed-rps4": {
+      "single": {
+        "short": {
+          "n": 18,
+          "ttft_p50": 23302.7,
+          "ttft_p95": 69813.9,
+          "tpot_p50": 27.35,
+          "tpot_p95": 56.17,
+          "e2e_p50": 43951.0,
+          "e2e_p95": 76427.0
+        },
+        "mid": {
+          "n": 26,
+          "ttft_p50": 32963.3,
+          "ttft_p95": 66880.0,
+          "tpot_p50": 26.29,
+          "tpot_p95": 56.3,
+          "e2e_p50": 49228.0,
+          "e2e_p95": 75500.0
+        },
+        "long": {
+          "n": 16,
+          "ttft_p50": 36276.2,
+          "ttft_p95": 69760.9,
+          "tpot_p50": 21.62,
+          "tpot_p95": 72.15,
+          "e2e_p50": 46554.0,
+          "e2e_p95": 77102.0
+        }
+      },
+      "pd": {
+        "short": {
+          "n": 18,
+          "ttft_p50": 20149.4,
+          "ttft_p95": 59463.4,
+          "tpot_p50": 5.26,
+          "tpot_p95": 8.4,
+          "e2e_p50": 23791.0,
+          "e2e_p95": 61309.0
+        },
+        "mid": {
+          "n": 26,
+          "ttft_p50": 28937.6,
+          "ttft_p95": 57593.4,
+          "tpot_p50": 4.08,
+          "tpot_p95": 7.34,
+          "e2e_p50": 31974.0,
+          "e2e_p95": 60539.0
+        },
+        "long": {
+          "n": 16,
+          "ttft_p50": 32060.8,
+          "ttft_p95": 59470.9,
+          "tpot_p50": 3.67,
+          "tpot_p95": 7.65,
+          "e2e_p50": 33741.0,
+          "e2e_p95": 60383.0
+        }
+      }
+    },
+    "mixed-burst-c12": {
+      "single": {
+        "short": {
+          "n": 12,
+          "ttft_p50": 1617.3,
+          "ttft_p95": 16029.6,
+          "tpot_p50": 35.61,
+          "tpot_p95": 118.61,
+          "e2e_p50": 21083.0,
+          "e2e_p95": 43910.0
+        },
+        "mid": {
+          "n": 26,
+          "ttft_p50": 2752.3,
+          "ttft_p95": 15370.1,
+          "tpot_p50": 23.02,
+          "tpot_p95": 38.63,
+          "e2e_p50": 13719.0,
+          "e2e_p95": 35436.0
+        },
+        "long": {
+          "n": 22,
+          "ttft_p50": 3231.3,
+          "ttft_p95": 14115.5,
+          "tpot_p50": 21.53,
+          "tpot_p95": 66.13,
+          "e2e_p50": 16900.0,
+          "e2e_p95": 34549.0
+        }
+      },
+      "pd": {
+        "short": {
+          "n": 12,
+          "ttft_p50": 11670.5,
+          "ttft_p95": 16462.1,
+          "tpot_p50": 5.07,
+          "tpot_p95": 7.84,
+          "e2e_p50": 13701.0,
+          "e2e_p95": 23683.0
+        },
+        "mid": {
+          "n": 26,
+          "ttft_p50": 14822.8,
+          "ttft_p95": 18647.0,
+          "tpot_p50": 4.1,
+          "tpot_p95": 8.78,
+          "e2e_p50": 16996.0,
+          "e2e_p95": 22525.0
+        },
+        "long": {
+          "n": 22,
+          "ttft_p50": 14400.2,
+          "ttft_p95": 18881.3,
+          "tpot_p50": 3.22,
+          "tpot_p95": 5.46,
+          "e2e_p50": 15919.0,
+          "e2e_p95": 22320.0
+        }
+      }
+    }
+  },
+  "gpu": [
+    {
+      "case": "input-512-c1",
+      "group": "short",
+      "s_util": 65.6,
+      "s_pwr": 227.0,
+      "s_mem": 86.9,
+      "p_util": 20.4,
+      "d_util": 55.9,
+      "p_pwr": 139.0,
+      "d_pwr": 304.0,
+      "p_mem": 77.9,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-512-c3",
+      "group": "short",
+      "s_util": 61.4,
+      "s_pwr": 224.0,
+      "s_mem": 87.0,
+      "p_util": 29.5,
+      "d_util": 46.3,
+      "p_pwr": 155.0,
+      "d_pwr": 262.0,
+      "p_mem": 78.0,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-512-c6",
+      "group": "short",
+      "s_util": 39.6,
+      "s_pwr": 195.0,
+      "s_mem": 87.2,
+      "p_util": 21.9,
+      "d_util": 43.7,
+      "p_pwr": 150.0,
+      "d_pwr": 257.0,
+      "p_mem": 78.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-512-c12",
+      "group": "short",
+      "s_util": 42.2,
+      "s_pwr": 218.0,
+      "s_mem": 87.8,
+      "p_util": 26.8,
+      "d_util": 32.0,
+      "p_pwr": 146.0,
+      "d_pwr": 222.0,
+      "p_mem": 78.2,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-4096-c1",
+      "group": "regular",
+      "s_util": 76.6,
+      "s_pwr": 252.0,
+      "s_mem": 87.8,
+      "p_util": 0.5,
+      "d_util": 81.9,
+      "p_pwr": 158.0,
+      "d_pwr": 292.0,
+      "p_mem": 78.4,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-4096-c3",
+      "group": "regular",
+      "s_util": 60.0,
+      "s_pwr": 249.0,
+      "s_mem": 88.1,
+      "p_util": 50.7,
+      "d_util": 48.9,
+      "p_pwr": 173.0,
+      "d_pwr": 267.0,
+      "p_mem": 78.7,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-4096-c6",
+      "group": "regular",
+      "s_util": 60.0,
+      "s_pwr": 264.0,
+      "s_mem": 88.2,
+      "p_util": 27.3,
+      "d_util": 63.0,
+      "p_pwr": 186.0,
+      "d_pwr": 316.0,
+      "p_mem": 78.9,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-4096-c12",
+      "group": "regular",
+      "s_util": 76.0,
+      "s_pwr": 302.0,
+      "s_mem": 88.7,
+      "p_util": 52.4,
+      "d_util": 60.6,
+      "p_pwr": 226.0,
+      "d_pwr": 324.0,
+      "p_mem": 78.9,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-32768-c1",
+      "group": "long",
+      "s_util": 86.5,
+      "s_pwr": 313.0,
+      "s_mem": 88.9,
+      "p_util": 49.6,
+      "d_util": 30.1,
+      "p_pwr": 241.0,
+      "d_pwr": 214.0,
+      "p_mem": 78.9,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-32768-c3",
+      "group": "long",
+      "s_util": 83.5,
+      "s_pwr": 328.0,
+      "s_mem": 88.8,
+      "p_util": 65.5,
+      "d_util": 55.7,
+      "p_pwr": 293.0,
+      "d_pwr": 254.0,
+      "p_mem": 78.9,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-32768-c6",
+      "group": "long",
+      "s_util": 90.6,
+      "s_pwr": 346.0,
+      "s_mem": 89.1,
+      "p_util": 83.6,
+      "d_util": 53.1,
+      "p_pwr": 334.0,
+      "d_pwr": 263.0,
+      "p_mem": 79.0,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-32768-c12",
+      "group": "long",
+      "s_util": 91.9,
+      "s_pwr": 359.0,
+      "s_mem": 89.1,
+      "p_util": 88.8,
+      "d_util": 55.7,
+      "p_pwr": 345.0,
+      "d_pwr": 261.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-65536-c1",
+      "group": "long",
+      "s_util": 85.7,
+      "s_pwr": 324.0,
+      "s_mem": 88.9,
+      "p_util": 69.1,
+      "d_util": 17.0,
+      "p_pwr": 289.0,
+      "d_pwr": 171.0,
+      "p_mem": 79.0,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-65536-c3",
+      "group": "long",
+      "s_util": 90.3,
+      "s_pwr": 347.0,
+      "s_mem": 89.0,
+      "p_util": 82.0,
+      "d_util": 23.5,
+      "p_pwr": 318.0,
+      "d_pwr": 176.0,
+      "p_mem": 79.0,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-65536-c6",
+      "group": "long",
+      "s_util": 92.1,
+      "s_pwr": 353.0,
+      "s_mem": 89.1,
+      "p_util": 90.8,
+      "d_util": 24.7,
+      "p_pwr": 348.0,
+      "d_pwr": 183.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-65536-c12",
+      "group": "long",
+      "s_util": 96.5,
+      "s_pwr": 367.0,
+      "s_mem": 89.2,
+      "p_util": 94.5,
+      "d_util": 28.3,
+      "p_pwr": 360.0,
+      "d_pwr": 190.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-131072-c1",
+      "group": "long",
+      "s_util": 92.5,
+      "s_pwr": 343.0,
+      "s_mem": 91.3,
+      "p_util": 67.4,
+      "d_util": 25.0,
+      "p_pwr": 290.0,
+      "d_pwr": 181.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-131072-c3",
+      "group": "long",
+      "s_util": 94.2,
+      "s_pwr": 354.0,
+      "s_mem": 91.5,
+      "p_util": 90.2,
+      "d_util": 33.6,
+      "p_pwr": 345.0,
+      "d_pwr": 208.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-131072-c6",
+      "group": "long",
+      "s_util": 97.8,
+      "s_pwr": 365.0,
+      "s_mem": 91.7,
+      "p_util": 94.2,
+      "d_util": 35.6,
+      "p_pwr": 358.0,
+      "d_pwr": 215.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "input-131072-c12",
+      "group": "long",
+      "s_util": 97.9,
+      "s_pwr": 367.0,
+      "s_mem": 91.8,
+      "p_util": 95.6,
+      "d_util": 37.5,
+      "p_pwr": 362.0,
+      "d_pwr": 218.0,
+      "p_mem": 79.1,
+      "d_mem": 81.8
+    },
+    {
+      "case": "decode-c1",
+      "group": "decode",
+      "s_util": 87.6,
+      "s_pwr": 254.0,
+      "s_mem": 87.1,
+      "p_util": 1.5,
+      "d_util": 86.6,
+      "p_pwr": 125.0,
+      "d_pwr": 359.0,
+      "p_mem": 78.0,
+      "d_mem": 81.8
+    }
+  ],
+  "kv": [
+    {
+      "case": "input-512-c12",
+      "latency_ms": 52.9,
+      "speed_gb_s": 7.0,
+      "size_mb": 60.0,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "input-4096-c12",
+      "latency_ms": 249.9,
+      "speed_gb_s": 5.5,
+      "size_mb": 63.4,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "input-32768-c12",
+      "latency_ms": 649.7,
+      "speed_gb_s": 1.4,
+      "size_mb": 90.0,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "input-65536-c12",
+      "latency_ms": 649.7,
+      "speed_gb_s": 1.7,
+      "size_mb": 120.5,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "input-131072-c12",
+      "latency_ms": 649.2,
+      "speed_gb_s": 2.9,
+      "size_mb": 181.4,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "input-250000-c6",
+      "latency_ms": 620.0,
+      "speed_gb_s": 7.0,
+      "size_mb": 311.9,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "shared-c1",
+      "latency_ms": 11.9,
+      "speed_gb_s": 35.6,
+      "size_mb": 139.1,
+      "s_cache_hit": 60.2,
+      "p_cache_hit": 60.2
+    },
+    {
+      "case": "shared-c6",
+      "latency_ms": 192.4,
+      "speed_gb_s": 12.9,
+      "size_mb": 110.6,
+      "s_cache_hit": 77.4,
+      "p_cache_hit": 77.4
+    },
+    {
+      "case": "shared-c12",
+      "latency_ms": 354.3,
+      "speed_gb_s": 9.3,
+      "size_mb": 140.8,
+      "s_cache_hit": 81.9,
+      "p_cache_hit": 81.9
+    },
+    {
+      "case": "mixed-rps4",
+      "latency_ms": 573.1,
+      "speed_gb_s": 3.9,
+      "size_mb": 112.7,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    },
+    {
+      "case": "mixed-burst-c12",
+      "latency_ms": 602.9,
+      "speed_gb_s": 2.8,
+      "size_mb": 113.4,
+      "s_cache_hit": 0.0,
+      "p_cache_hit": 0.0
+    }
+  ],
+  "tuned": [
+    {
+      "case": "input-4096-c12",
+      "group": "regular",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 858.4,
+      "in_tps": 6867.0,
+      "req_tps": 1.68,
+      "ttft_p50": 1443.8,
+      "ttft_p99": 5707.5,
+      "tpot_p50": 6.43,
+      "tpot_p99": 12.35,
+      "itl_p99": 29.3,
+      "e2e_p50": 5762.0,
+      "e2e_p99": 11654.0,
+      "p_util": 39.8,
+      "d_util": 55.7,
+      "p_pwr": 219.0,
+      "d_pwr": 289.0,
+      "kv_ms": 320.5,
+      "kv_gbs": 4.0,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-32768-c12",
+      "group": "long",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 193.7,
+      "in_tps": 12399.0,
+      "req_tps": 0.38,
+      "ttft_p50": 29461.3,
+      "ttft_p99": 31298.3,
+      "tpot_p50": 3.01,
+      "tpot_p99": 7.82,
+      "itl_p99": 17.1,
+      "e2e_p50": 30938.0,
+      "e2e_p99": 33469.0,
+      "p_util": 89.6,
+      "d_util": 58.6,
+      "p_pwr": 354.0,
+      "d_pwr": 276.0,
+      "kv_ms": 1231.7,
+      "kv_gbs": 1.6,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-65536-c12",
+      "group": "long",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 95.6,
+      "in_tps": 12240.0,
+      "req_tps": 0.19,
+      "ttft_p50": 61888.9,
+      "ttft_p99": 63785.5,
+      "tpot_p50": 3.19,
+      "tpot_p99": 8.12,
+      "itl_p99": 16.9,
+      "e2e_p50": 63600.0,
+      "e2e_p99": 66295.0,
+      "p_util": 93.9,
+      "d_util": 32.2,
+      "p_pwr": 366.0,
+      "d_pwr": 203.0,
+      "kv_ms": 1228.0,
+      "kv_gbs": 1.9,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-131072-c12",
+      "group": "long",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 45.4,
+      "in_tps": 11612.0,
+      "req_tps": 0.09,
+      "ttft_p50": 128455.0,
+      "ttft_p99": 133297.2,
+      "tpot_p50": 9.83,
+      "tpot_p99": 10.61,
+      "itl_p99": 20.0,
+      "e2e_p50": 133458.0,
+      "e2e_p99": 138454.0,
+      "p_util": 96.0,
+      "d_util": 40.9,
+      "p_pwr": 373.0,
+      "d_pwr": 227.0,
+      "kv_ms": 1228.8,
+      "kv_gbs": 2.5,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "decode-c12",
+      "group": "decode",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 1406.6,
+      "in_tps": 703.0,
+      "req_tps": 0.69,
+      "ttft_p50": 538.0,
+      "ttft_p99": 1146.2,
+      "tpot_p50": 5.92,
+      "tpot_p99": 12.06,
+      "itl_p99": 30.1,
+      "e2e_p50": 12760.0,
+      "e2e_p99": 25374.0,
+      "p_util": 8.2,
+      "d_util": 82.5,
+      "p_pwr": 139.0,
+      "d_pwr": 377.0,
+      "kv_ms": 34.7,
+      "kv_gbs": 12.1,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "shared-c12",
+      "group": "shared",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 925.6,
+      "in_tps": 60648.0,
+      "req_tps": 1.81,
+      "ttft_p50": 2887.1,
+      "ttft_p99": 8373.7,
+      "tpot_p50": 4.24,
+      "tpot_p99": 7.07,
+      "itl_p99": 21.1,
+      "e2e_p50": 5459.0,
+      "e2e_p99": 10433.0,
+      "p_util": 55.4,
+      "d_util": 38.3,
+      "p_pwr": 256.0,
+      "d_pwr": 236.0,
+      "kv_ms": 292.1,
+      "kv_gbs": 11.1,
+      "cache_hit": 81.3
+    },
+    {
+      "case": "mixed-rps4",
+      "group": "mixed",
+      "max_concurrency": "unlimited",
+      "request_rate": "4",
+      "out_tps": 449.5,
+      "in_tps": 12329.0,
+      "req_tps": 0.83,
+      "ttft_p50": 26431.0,
+      "ttft_p99": 55024.6,
+      "tpot_p50": 4.22,
+      "tpot_p99": 8.76,
+      "itl_p99": 21.9,
+      "e2e_p50": 28177.0,
+      "e2e_p99": 56889.0,
+      "p_util": 85.1,
+      "d_util": 80.1,
+      "p_pwr": 342.0,
+      "d_pwr": 339.0,
+      "kv_ms": 933.7,
+      "kv_gbs": 4.7,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "mixed-burst-c12",
+      "group": "mixed",
+      "max_concurrency": "12",
+      "request_rate": "inf",
+      "out_tps": 391.1,
+      "in_tps": 12225.0,
+      "req_tps": 0.73,
+      "ttft_p50": 12592.4,
+      "ttft_p99": 18779.5,
+      "tpot_p50": 3.85,
+      "tpot_p99": 9.56,
+      "itl_p99": 21.1,
+      "e2e_p50": 15680.0,
+      "e2e_p99": 23540.0,
+      "p_util": 90.7,
+      "d_util": 76.3,
+      "p_pwr": 352.0,
+      "d_pwr": 328.0,
+      "kv_ms": 1003.7,
+      "kv_gbs": 3.1,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-512-c24",
+      "group": "short",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 1181.5,
+      "in_tps": 4726.0,
+      "req_tps": 9.23,
+      "ttft_p50": 718.0,
+      "ttft_p99": 1552.2,
+      "tpot_p50": 9.96,
+      "tpot_p99": 16.4,
+      "itl_p99": 35.0,
+      "e2e_p50": 2328.0,
+      "e2e_p99": 3469.0,
+      "p_util": 10.7,
+      "d_util": 37.3,
+      "p_pwr": 166.0,
+      "d_pwr": 259.0,
+      "kv_ms": 66.7,
+      "kv_gbs": 4.3,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-512-c32",
+      "group": "short",
+      "max_concurrency": "32",
+      "request_rate": "inf",
+      "out_tps": 1371.8,
+      "in_tps": 5487.0,
+      "req_tps": 10.72,
+      "ttft_p50": 845.3,
+      "ttft_p99": 1708.9,
+      "tpot_p50": 13.39,
+      "tpot_p99": 18.65,
+      "itl_p99": 39.1,
+      "e2e_p50": 2585.0,
+      "e2e_p99": 4023.0,
+      "p_util": 37.1,
+      "d_util": 49.0,
+      "p_pwr": 190.0,
+      "d_pwr": 293.0,
+      "kv_ms": 59.3,
+      "kv_gbs": 4.1,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-4096-c24",
+      "group": "regular",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 1258.7,
+      "in_tps": 10070.0,
+      "req_tps": 2.46,
+      "ttft_p50": 3241.3,
+      "ttft_p99": 8731.4,
+      "tpot_p50": 8.02,
+      "tpot_p99": 15.58,
+      "itl_p99": 34.1,
+      "e2e_p50": 7771.0,
+      "e2e_p99": 14989.0,
+      "p_util": 61.4,
+      "d_util": 73.3,
+      "p_pwr": 289.0,
+      "d_pwr": 374.0,
+      "kv_ms": 341.4,
+      "kv_gbs": 4.4,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "input-4096-c32",
+      "group": "regular",
+      "max_concurrency": "32",
+      "request_rate": "inf",
+      "out_tps": 1370.3,
+      "in_tps": 10963.0,
+      "req_tps": 2.68,
+      "ttft_p50": 5512.7,
+      "ttft_p99": 11040.4,
+      "tpot_p50": 8.86,
+      "tpot_p99": 15.79,
+      "itl_p99": 36.0,
+      "e2e_p50": 10079.0,
+      "e2e_p99": 17795.0,
+      "p_util": 65.1,
+      "d_util": 73.4,
+      "p_pwr": 288.0,
+      "d_pwr": 370.0,
+      "kv_ms": 352.5,
+      "kv_gbs": 4.5,
+      "cache_hit": 1.0
+    },
+    {
+      "case": "decode-c24",
+      "group": "decode",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 2006.0,
+      "in_tps": 1003.0,
+      "req_tps": 0.98,
+      "ttft_p50": 1194.6,
+      "ttft_p99": 2288.5,
+      "tpot_p50": 8.47,
+      "tpot_p99": 16.12,
+      "itl_p99": 37.2,
+      "e2e_p50": 18658.0,
+      "e2e_p99": 34427.0,
+      "p_util": 13.7,
+      "d_util": 83.4,
+      "p_pwr": 142.0,
+      "d_pwr": 409.0,
+      "kv_ms": 36.9,
+      "kv_gbs": 7.8,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "decode-c32",
+      "group": "decode",
+      "max_concurrency": "32",
+      "request_rate": "inf",
+      "out_tps": 2516.3,
+      "in_tps": 1258.0,
+      "req_tps": 1.23,
+      "ttft_p50": 2477.3,
+      "ttft_p99": 3915.6,
+      "tpot_p50": 8.03,
+      "tpot_p99": 16.22,
+      "itl_p99": 40.0,
+      "e2e_p50": 18609.0,
+      "e2e_p99": 34678.0,
+      "p_util": 10.8,
+      "d_util": 83.7,
+      "p_pwr": 141.0,
+      "d_pwr": 416.0,
+      "kv_ms": 54.1,
+      "kv_gbs": 8.0,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "shared-c24",
+      "group": "shared",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 1055.4,
+      "in_tps": 69056.0,
+      "req_tps": 2.06,
+      "ttft_p50": 6798.3,
+      "ttft_p99": 13301.3,
+      "tpot_p50": 4.32,
+      "tpot_p99": 7.61,
+      "itl_p99": 24.5,
+      "e2e_p50": 8847.0,
+      "e2e_p99": 15638.0,
+      "p_util": 62.1,
+      "d_util": 46.7,
+      "p_pwr": 267.0,
+      "d_pwr": 262.0,
+      "kv_ms": 327.1,
+      "kv_gbs": 8.1,
+      "cache_hit": 82.8
+    },
+    {
+      "case": "shared-c32",
+      "group": "shared",
+      "max_concurrency": "32",
+      "request_rate": "inf",
+      "out_tps": 1158.7,
+      "in_tps": 75760.0,
+      "req_tps": 2.26,
+      "ttft_p50": 9536.6,
+      "ttft_p99": 16156.4,
+      "tpot_p50": 3.87,
+      "tpot_p99": 4.45,
+      "itl_p99": 21.2,
+      "e2e_p50": 11384.0,
+      "e2e_p99": 18165.0,
+      "p_util": 60.5,
+      "d_util": 48.8,
+      "p_pwr": 278.0,
+      "d_pwr": 259.0,
+      "kv_ms": 336.2,
+      "kv_gbs": 8.4,
+      "cache_hit": 83.9
+    },
+    {
+      "case": "input-32768-c24",
+      "group": "long",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 194.6,
+      "in_tps": 12455.0,
+      "req_tps": 0.38,
+      "ttft_p50": 59377.7,
+      "ttft_p99": 62237.3,
+      "tpot_p50": 3.12,
+      "tpot_p99": 7.31,
+      "itl_p99": 17.2,
+      "e2e_p50": 61011.0,
+      "e2e_p99": 64396.0,
+      "p_util": 91.1,
+      "d_util": 63.3,
+      "p_pwr": 361.0,
+      "d_pwr": 286.0,
+      "kv_ms": 1247.4,
+      "kv_gbs": 1.2,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "mixed-burst-c24",
+      "group": "mixed",
+      "max_concurrency": "24",
+      "request_rate": "inf",
+      "out_tps": 381.7,
+      "in_tps": 11675.0,
+      "req_tps": 0.73,
+      "ttft_p50": 27690.5,
+      "ttft_p99": 38349.0,
+      "tpot_p50": 3.78,
+      "tpot_p99": 8.85,
+      "itl_p99": 19.8,
+      "e2e_p50": 29250.0,
+      "e2e_p99": 40160.0,
+      "p_util": 84.4,
+      "d_util": 79.7,
+      "p_pwr": 339.0,
+      "d_pwr": 335.0,
+      "kv_ms": 1009.2,
+      "kv_gbs": 4.6,
+      "cache_hit": 0.0
+    },
+    {
+      "case": "mixed-rps8",
+      "group": "mixed",
+      "max_concurrency": "unlimited",
+      "request_rate": "8",
+      "out_tps": 359.0,
+      "in_tps": 11826.0,
+      "req_tps": 0.63,
+      "ttft_p50": 60558.4,
+      "ttft_p99": 109202.0,
+      "tpot_p50": 3.79,
+      "tpot_p99": 9.33,
+      "itl_p99": 19.5,
+      "e2e_p50": 64091.0,
+      "e2e_p99": 112785.0,
+      "p_util": 88.2,
+      "d_util": 80.8,
+      "p_pwr": 348.0,
+      "d_pwr": 334.0,
+      "kv_ms": 1063.5,
+      "kv_gbs": 4.1,
+      "cache_hit": 0.0
+    }
+  ]
+};
+    const caseMap = Object.fromEntries(REPORT_DATA.cases.map(c => [c.case, c]));
+
+    // Copy buttons in Reproduction code blocks
+    document.querySelectorAll(".code-copy").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const code = btn.parentElement.querySelector("code").textContent;
+        try { await navigator.clipboard.writeText(code); } catch (_) {}
+        btn.classList.add("copied");
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        setTimeout(() => { btn.classList.remove("copied"); btn.innerHTML = orig; }, 1400);
+      });
+    });
+
+    // Sticky TOC scroll-spy (4px terracotta dot)
+    const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+    const sectionEls = tocLinks.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    function updateTocActive() {
+      let activeId = sectionEls[0]?.id;
+      const atBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 24);
+      if (atBottom && sectionEls.length) {
+        activeId = sectionEls[sectionEls.length - 1].id;
+      } else {
+        const offset = 130;
+        for (const el of sectionEls) {
+          if (el.getBoundingClientRect().top <= offset) activeId = el.id;
+        }
+      }
+      tocLinks.forEach(a => a.classList.toggle("is-active", a.getAttribute("href") === "#" + activeId));
+    }
+    window.addEventListener("scroll", updateTocActive, { passive: true });
+    updateTocActive();
+
+    // Tooltip
+    const tip = document.getElementById("chartTip");
+    function showTip(evt, html) {
+      tip.innerHTML = html;
+      tip.classList.add("visible");
+      moveTip(evt);
+    }
+    function moveTip(evt) {
+      const w = tip.offsetWidth || 230, h = tip.offsetHeight || 80;
+      let x = evt.clientX + 14, y = evt.clientY - h / 2;
+      if (x + w > window.innerWidth - 10) x = evt.clientX - w - 14;
+      if (y < 10) y = 10;
+      if (y + h > window.innerHeight - 10) y = window.innerHeight - h - 10;
+      tip.style.left = x + "px";
+      tip.style.top = y + "px";
+    }
+    function hideTip() { tip.classList.remove("visible"); }
+
+    function fmtNum(v, d = 1) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      if (Math.abs(v) >= 10000) return Math.round(v).toLocaleString("en-US");
+      return Number(v).toFixed(d);
+    }
+    function fmtAxis(v) {
+      if (v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k";
+      return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    }
+    function pctDelta(s, p) {
+      if (!s || p === null || p === undefined) return null;
+      return ((p - s) / s) * 100;
+    }
+
+    // Publication-grade Grouped Bar Chart Renderer
+    function drawBars(svgEl, items, series, opts) {
+      const W = opts.w || 740, H = opts.h || 300;
+      const m = { top: 26, right: 16, bottom: 44, left: opts.left || 56 };
+      const cw = W - m.left - m.right, ch = H - m.top - m.bottom;
+      const allVals = items.flatMap(it => it.values.filter(v => v !== null && v > 0));
+      const rawMax = Math.max(...allVals, 1);
+      const isLog = !!opts.log;
+      const minLog = isLog ? Math.pow(10, Math.floor(Math.log10(Math.min(...allVals, 1)))) : 0;
+      const maxVal = isLog ? Math.pow(10, Math.ceil(Math.log10(rawMax * 1.18))) : rawMax * 1.18;
+
+      const yPos = v => {
+        if (v === null || v === undefined || v <= 0) return m.top + ch;
+        if (isLog) {
+          const r = (Math.log10(Math.max(v, minLog)) - Math.log10(minLog)) / Math.max(0.001, Math.log10(maxVal) - Math.log10(minLog));
+          return m.top + ch - r * ch;
+        }
+        return m.top + ch - (v / maxVal) * ch;
+      };
+
+      const ticks = [];
+      if (isLog) {
+        for (let p = Math.round(Math.log10(minLog)); p <= Math.round(Math.log10(maxVal)); p++) ticks.push(Math.pow(10, p));
+      } else {
+        for (let i = 0; i <= 4; i++) ticks.push((maxVal / 4) * i);
+      }
+
+      let svg = "";
+      ticks.forEach(t => {
+        const y = yPos(t);
+        svg += `<line x1="${m.left}" y1="${y}" x2="${W - m.right}" y2="${y}" stroke="${t === 0 ? "rgba(20,20,19,0.22)" : "rgba(20,20,19,0.08)"}" stroke-dasharray="${t === 0 ? "" : "2,3"}"></line>`;
+        svg += `<text x="${m.left - 8}" y="${y + 3.5}" text-anchor="end" fill="#6e6c66" font-size="11" font-family="var(--font-mono)">${fmtAxis(t)}</text>`;
+      });
+      if (opts.yLabel) {
+        svg += `<text x="${m.left}" y="14" fill="#6e6c66" font-size="11" font-weight="500">${opts.yLabel}${isLog ? " (Log10)" : ""}</text>`;
+      }
+
+      const gw = cw / items.length;
+      const nSer = series.length;
+      const gap = 4;
+      const bw = Math.min(28, (gw * 0.72 - gap * (nSer - 1)) / nSer);
+      const totalBW = bw * nSer + gap * (nSer - 1);
+
+      items.forEach((it, gi) => {
+        const gx = m.left + gi * gw + (gw - totalBW) / 2;
+        it.values.forEach((v, si) => {
+          const x = gx + si * (bw + gap);
+          const y = yPos(v);
+          const h = Math.max(2, m.top + ch - y);
+          svg += `<rect class="b-bar" data-gi="${gi}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${series[si].color}" style="cursor:pointer;"></rect>`;
+          if (opts.showVal && v !== null) {
+            svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" fill="${si === 1 ? "#141413" : "#6e6c66"}" font-size="10" font-weight="${si === 1 ? "600" : "400"}" font-family="var(--font-mono)">${fmtNum(v, opts.dec ?? 1)}</text>`;
+          }
+        });
+        const cx = m.left + gi * gw + gw / 2;
+        svg += `<text x="${cx.toFixed(1)}" y="${H - 20}" text-anchor="middle" fill="#141413" font-size="11.5" font-weight="500">${it.label}</text>`;
+        if (it.sub) {
+          svg += `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${it.subColor || "#6e6c66"}" font-size="10.5" font-weight="600" font-family="var(--font-mono)">${it.sub}</text>`;
+        }
+      });
+
+      svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svgEl.innerHTML = svg;
+
+      svgEl.querySelectorAll(".b-bar").forEach(el => {
+        el.addEventListener("mouseenter", evt => {
+          const it = items[Number(el.dataset.gi)];
+          const rows = it.values.map((v, si) => `<div class="chart-tip-row"><span>${series[si].name}</span><span class="mono">${fmtNum(v, opts.dec ?? 1)} ${opts.unit || ""}</span></div>`).join("");
+          const extra = it.tipExtra ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.15);font-weight:600;">${it.tipExtra}</div>` : "";
+          showTip(evt, `<div class="chart-tip-hdr">${it.tipTitle || it.label}</div>${rows}${extra}`);
+        });
+        el.addEventListener("mousemove", moveTip);
+        el.addEventListener("mouseleave", hideTip);
+      });
+    }
+
+    // Figure 1: Executive Hero Summary Chart (LMSYS style with multiplier callout)
+    let curHero = "tpot";
+    function renderHeroChart() {
+      const picks = [
+        { id: "input-4096-c12", lbl: "4K c12" },
+        { id: "input-32768-c12", lbl: "32K c12" },
+        { id: "input-65536-c12", lbl: "64K c12" },
+        { id: "input-131072-c12", lbl: "128K c12" },
+        { id: "input-250000-c6", lbl: "250K c6" },
+        { id: "shared-c12", lbl: "Shared c12" },
+        { id: "mixed-rps4", lbl: "Mixed 4RPS" },
+        { id: "decode-c12", lbl: "Decode c12" },
+      ];
+      const cfg = {
+        tpot:  { field: "tpot_p50", div: 1, dec: 1, unit: "ms", yLabel: "TPOT P50 (ms，越低越好)", higherBetter: false },
+        out:   { field: "out_tps",  div: 1, dec: 0, unit: "tok/s", yLabel: "Output Throughput (tok/s，越高越好)", higherBetter: true },
+        e2e99: { field: "e2e_p99",  div: 1000, dec: 1, unit: "s", yLabel: "E2E Latency P99 (s，越低越好)", higherBetter: false },
+      }[curHero];
+
+      const items = picks.map(p => {
+        const r = caseMap[p.id];
+        const sv = r.s[cfg.field] / cfg.div;
+        const pv = r.p[cfg.field] / cfg.div;
+        const d = pctDelta(sv, pv);
+        const good = cfg.higherBetter ? d >= 2 : d <= -2;
+        const bad = cfg.higherBetter ? d <= -2 : d >= 2;
+        return {
+          label: p.lbl,
+          sub: `${d > 0 ? "+" : ""}${d.toFixed(0)}%`,
+          subColor: good ? "#059669" : (bad ? "#c2410c" : "#6e6c66"),
+          tipTitle: r.case,
+          values: [sv, pv],
+          tipExtra: `PD / Single = ${(pv / sv).toFixed(2)}× (${d > 0 ? "+" : ""}${d.toFixed(1)}%)`,
+        };
+      });
+      drawBars(document.getElementById("heroSummaryChart"), items, [
+        { name: "Single TP8", color: "#8e94a0" },
+        { name: "PD (4P+4D)", color: "#2563eb" },
+      ], { w: 740, h: 300, left: 54, yLabel: cfg.yLabel, unit: cfg.unit, dec: cfg.dec, showVal: true });
+    }
+
+    // Figure 2: Scaling Explorer
+    let curSM = "tpot_p50", curSC = "12", curLog = false;
+    const SM_META = {
+      tpot_p50: { label: "TPOT P50 (ms)", unit: "ms", dec: 1, higherBetter: false },
+      out_tps:  { label: "Output Throughput (tok/s)", unit: "tok/s", dec: 1, higherBetter: true },
+      itl_p99:  { label: "ITL P99 (ms)", unit: "ms", dec: 1, higherBetter: false },
+      e2e_p99:  { label: "E2E P99 (ms)", unit: "ms", dec: 0, higherBetter: false },
+      ttft_p50: { label: "TTFT P50 (ms)", unit: "ms", dec: 0, higherBetter: false },
+    };
+    function renderScalingChart() {
+      const m = SM_META[curSM];
+      const lens = [
+        { len: 512, lbl: "512" },
+        { len: 4096, lbl: "4K" },
+        { len: 32768, lbl: "32K" },
+        { len: 65536, lbl: "64K" },
+        { len: 131072, lbl: "128K" },
+        { len: 250000, lbl: curSC === "12" ? "250K (c=6)" : "250K" },
+      ];
+      const items = lens.map(x => {
+        const cAct = (x.len === 250000 && curSC === "12") ? "6" : curSC;
+        const r = caseMap[`input-${x.len}-c${cAct}`];
+        const sv = r.s[curSM], pv = r.p[curSM];
+        const d = pctDelta(sv, pv);
+        const good = m.higherBetter ? d >= 2 : d <= -2;
+        const bad = m.higherBetter ? d <= -2 : d >= 2;
+        return {
+          label: x.lbl,
+          sub: `${d > 0 ? "+" : ""}${d.toFixed(0)}%`,
+          subColor: good ? "#059669" : (bad ? "#c2410c" : "#6e6c66"),
+          tipTitle: `${r.case} · ${m.label}`,
+          values: [sv, pv],
+          tipExtra: `PD 相对 Single：${d > 0 ? "+" : ""}${d.toFixed(1)}%`,
+        };
+      });
+      drawBars(document.getElementById("scalingChart"), items, [
+        { name: "Single TP8", color: "#8e94a0" },
+        { name: "PD (4P+4D)", color: "#2563eb" },
+      ], { w: 740, h: 295, left: 60, yLabel: m.label, unit: m.unit, dec: m.dec, log: curLog, showVal: true });
+      const cap = document.getElementById("scalingCaption");
+      if (curSM === "ttft_p50" && curSC !== "1") {
+        cap.innerHTML = '<strong>Figure 2.</strong> 闭环并发下的 TTFT P50 对比（250K 最高 c=6）。<strong>注意：</strong><code>32K–250K</code> 闭环高并发下 PD 的 TTFT 偏高源于 4D 极速完结引发的排队位置转移，并非 Prefill 算力落后（<code>c=1</code> 下 PD 快至 -26%，开放式 <code>mixed-rps1/4</code> 下快 11%–33%，详见 <a href="#sec-ttft">第 2 节</a>）。';
+      } else {
+        cap.innerHTML = '<strong>Figure 2.</strong> 不同上下文长度下的性能对比（灰：Single TP8，蓝：PD 4P+4D；250K 最高并发为 c=6）。切换上方指标、并发或 Log 刻度可探索完整曲线。';
+      }
+    }
+
+    // Figure 3: Crossover Heatmap
+    let curHM = "tpot_p50";
+    function renderHeatmap() {
+      const m = SM_META[curHM];
+      const rows = [
+        { len: 512, lbl: "512 → 128" },
+        { len: 4096, lbl: "4K → 512" },
+        { len: 32768, lbl: "32K → 512" },
+        { len: 65536, lbl: "64K → 512" },
+        { len: 131072, lbl: "128K → 512" },
+        { len: 250000, lbl: "250K → 512" },
+      ];
+      const cs = [1, 3, 6, 12];
+      let html = `<thead><tr><th class="hm-row">Input → Output</th>${cs.map(c => `<th>c = ${c}</th>`).join("")}</tr></thead><tbody>`;
+      rows.forEach(r => {
+        html += `<tr><th class="hm-row">${r.lbl}</th>`;
+        cs.forEach(c => {
+          const rec = caseMap[`input-${r.len}-c${c}`];
+          if (!rec) { html += `<td class="hm-empty">—</td>`; return; }
+          const sv = rec.s[curHM], pv = rec.p[curHM];
+          const d = pctDelta(sv, pv);
+          const favor = m.higherBetter ? d : -d;
+          const intensity = Math.min(1, Math.abs(favor) / 50);
+          let bg = "#f7f6f3", fg = "#2b2a27", bd = "rgba(20,20,19,0.08)";
+          if (favor >= 3) {
+            bg = `rgba(5, 150, 105, ${(0.07 + intensity * 0.21).toFixed(2)})`;
+            fg = "#065f46";
+            bd = "rgba(5, 150, 105, 0.22)";
+          } else if (favor <= -3) {
+            bg = `rgba(194, 65, 12, ${(0.06 + intensity * 0.18).toFixed(2)})`;
+            fg = "#9a3412";
+            bd = "rgba(194, 65, 12, 0.20)";
+          }
+          html += `<td style="background:${bg};color:${fg};border-color:${bd};">
+            <div class="hm-val mono">${d > 0 ? "+" : ""}${d.toFixed(1)}%</div>
+            <div class="hm-sub mono">${fmtNum(sv, m.dec)} → ${fmtNum(pv, m.dec)}</div>
+          </td>`;
+        });
+        html += "</tr>";
+      });
+      html += "</tbody>";
+      document.getElementById("heatmapTable").innerHTML = html;
+      document.getElementById("hmTtftNote").style.display = (curHM === "ttft_p50") ? "block" : "none";
+    }
+
+    // Figure 5: Mixed Workload Charts
+    let curMX = "mixed-rps1";
+    function renderMixedCharts() {
+      const md = REPORT_DATA.mixed[curMX];
+      const buckets = [
+        { k: "short", lbl: "短 <8K" },
+        { k: "mid", lbl: "中 8K–20K" },
+        { k: "long", lbl: "长 ≥20K" },
+      ];
+      const e2eItems = buckets.map(b => {
+        const s = md.single[b.k], p = md.pd[b.k];
+        const d = pctDelta(s.e2e_p50, p.e2e_p50);
+        return { label: b.lbl, sub: `${d.toFixed(0)}%`, subColor: "#059669", tipTitle: `${curMX} · ${b.lbl} E2E`, values: [s.e2e_p50, p.e2e_p50], tipExtra: `P95: ${s.e2e_p95} → ${p.e2e_p95} ms` };
+      });
+      const tpotItems = buckets.map(b => {
+        const s = md.single[b.k], p = md.pd[b.k];
+        const d = pctDelta(s.tpot_p50, p.tpot_p50);
+        return { label: b.lbl, sub: `${d.toFixed(0)}%`, subColor: "#059669", tipTitle: `${curMX} · ${b.lbl} TPOT`, values: [s.tpot_p50, p.tpot_p50], tipExtra: `P95: ${s.tpot_p95} → ${p.tpot_p95} ms` };
+      });
+      const ser = [{ name: "Single TP8", color: "#8e94a0" }, { name: "PD (4P+4D)", color: "#2563eb" }];
+      drawBars(document.getElementById("mixedE2eChart"), e2eItems, ser, { w: 360, h: 230, left: 50, yLabel: "E2E P50 (ms)", unit: "ms", dec: 0, showVal: true });
+      drawBars(document.getElementById("mixedTpotChart"), tpotItems, ser, { w: 360, h: 230, left: 42, yLabel: "TPOT P50 (ms/tok)", unit: "ms", dec: 1, showVal: true });
+    }
+
+    // Figure 6: GPU 4P vs 4D Chart (now includes real mixed-rps4 & mixed-rps8 from PD-Tuned!)
+    let curGM = "util";
+    function renderGpuChart() {
+      const gMap = Object.fromEntries(REPORT_DATA.gpu.map(g => [g.case, g]));
+      const tMap = Object.fromEntries((REPORT_DATA.tuned || []).map(t => [t.case, t]));
+      const list = [
+        { id: "input-512-c12", lbl: "512 c12", src: "base" },
+        { id: "input-4096-c12", lbl: "4K c12", src: "base" },
+        { id: "input-32768-c12", lbl: "32K c12", src: "base" },
+        { id: "input-65536-c12", lbl: "64K c12", src: "base" },
+        { id: "input-131072-c12", lbl: "128K c12", src: "base" },
+        { id: "mixed-rps4", lbl: "Mixed 4RPS*", src: "tuned" },
+        { id: "decode-c1", lbl: "Decode c1", src: "base" },
+      ];
+      const isU = curGM === "util";
+      const items = list.map(x => {
+        if (x.src === "tuned" && tMap[x.id]) {
+          const t = tMap[x.id];
+          return {
+            label: x.lbl,
+            tipTitle: `${x.id} (PD Tuned) · ${isU ? "平均 GPU 利用率" : "平均单卡功耗"}`,
+            values: isU ? [90.9, t.p_util, t.d_util] : [349, t.p_pwr, t.d_pwr],
+            tipExtra: isU ? `4P − 4D = ${(t.p_util - t.d_util) > 0 ? "+" : ""}${(t.p_util - t.d_util).toFixed(1)}% (高度均衡)` : `PD 8 卡总功耗：~${Math.round((t.p_pwr + t.d_pwr) * 4)}W`,
+          };
+        }
+        const g = gMap[x.id];
+        return {
+          label: x.lbl,
+          tipTitle: `${x.id} · ${isU ? "平均 GPU 利用率" : "平均单卡功耗"}`,
+          values: isU ? [g.s_util, g.p_util, g.d_util] : [g.s_pwr, g.p_pwr, g.d_pwr],
+          tipExtra: isU ? `4P − 4D = ${(g.p_util - g.d_util) > 0 ? "+" : ""}${(g.p_util - g.d_util).toFixed(1)}%` : `8 卡总功耗：Single ~${Math.round(g.s_pwr * 8)}W · PD ~${Math.round((g.p_pwr + g.d_pwr) * 4)}W`,
+        };
+      });
+      drawBars(document.getElementById("gpuChart"), items, [
+        { name: "Single TP8 (0–7)", color: "#8e94a0" },
+        { name: "PD 4P Prefill (0–3)", color: "#0d9488" },
+        { name: "PD 4D Decode (4–7)", color: "#6366f1" },
+      ], { w: 740, h: 285, left: 48, yLabel: isU ? "Average GPU Utilization (%)" : "Average Power per GPU (W)", unit: isU ? "%" : "W", dec: isU ? 1 : 0, showVal: true });
+    }
+
+    // Section 6: PD Tuned A/B + High-Concurrency Chart & Tables
+    function renderTunedSection() {
+      const tuned = REPORT_DATA.tuned || [];
+      const tMap = Object.fromEntries(tuned.map(t => [t.case, t]));
+
+      // A/B anchor rows
+      const anchors = tuned.filter(t => caseMap[t.case]);
+      document.getElementById("tunedAbBody").innerHTML = anchors.map(t => {
+        const b = caseMap[t.case];
+        const dOut = pctDelta(b.p.out_tps, t.out_tps);
+        const dTtft = pctDelta(b.p.ttft_p50, t.ttft_p50);
+        const outCls = dOut >= 2 ? "delta-pos" : (dOut <= -2 ? "delta-neg" : "delta-neu");
+        const ttftCls = dTtft <= -2 ? "delta-pos" : (dTtft >= 2 ? "delta-neg" : "delta-neu");
+        return `<tr>
+          <td class="mono">${t.case}</td>
+          <td class="num">${fmtNum(b.s.out_tps, 1)}</td>
+          <td class="num">${fmtNum(b.p.out_tps, 1)}</td>
+          <td class="num"><strong>${fmtNum(t.out_tps, 1)}</strong> <span class="${outCls}">(${dOut > 0 ? "+" : ""}${dOut.toFixed(1)}%)</span></td>
+          <td class="num">${fmtNum(b.p.ttft_p50, 0)} → <strong>${fmtNum(t.ttft_p50, 0)}</strong> <span class="${ttftCls}">(${dTtft > 0 ? "+" : ""}${dTtft.toFixed(1)}%)</span></td>
+          <td class="num">${fmtNum(t.p_util, 1)}% / ${fmtNum(t.d_util, 1)}%</td>
+        </tr>`;
+      }).join("");
+
+      // High-concurrency headroom table
+      const headroom = tuned.filter(t => !caseMap[t.case]);
+      document.getElementById("tunedHeadroomBody").innerHTML = headroom.map(t => `<tr>
+        <td class="mono">${t.case}</td>
+        <td class="num"><strong>${fmtNum(t.out_tps, 1)}</strong></td>
+        <td class="num">${fmtNum(t.in_tps, 0)}</td>
+        <td class="num">${fmtNum(t.ttft_p50, 0)}</td>
+        <td class="num"><strong>${fmtNum(t.tpot_p50, 2)}</strong></td>
+        <td class="num">${fmtNum(t.itl_p99, 1)}</td>
+        <td class="num">${fmtNum(t.e2e_p99, 0)}</td>
+        <td class="num">${fmtNum(t.p_util, 1)}% / ${fmtNum(t.d_util, 1)}%</td>
+      </tr>`).join("");
+
+      // Figure 7: c=12 -> c=24 -> c=32 scaling bar chart
+      const groups = [
+        { lbl: "512 → 128", s12: caseMap["input-512-c12"].s.out_tps, p12: caseMap["input-512-c12"].p.out_tps, p24: tMap["input-512-c24"].out_tps, p32: tMap["input-512-c32"].out_tps },
+        { lbl: "4K → 512", s12: caseMap["input-4096-c12"].s.out_tps, p12: tMap["input-4096-c12"].out_tps, p24: tMap["input-4096-c24"].out_tps, p32: tMap["input-4096-c32"].out_tps },
+        { lbl: "Decode (1K→2K)", s12: caseMap["decode-c12"].s.out_tps, p12: tMap["decode-c12"].out_tps, p24: tMap["decode-c24"].out_tps, p32: tMap["decode-c32"].out_tps },
+        { lbl: "Shared (28K+4K)", s12: caseMap["shared-c12"].s.out_tps, p12: tMap["shared-c12"].out_tps, p24: tMap["shared-c24"].out_tps, p32: tMap["shared-c32"].out_tps },
+      ];
+      const items = groups.map(g => {
+        const gain = pctDelta(g.s12, g.p32);
+        return {
+          label: g.lbl,
+          sub: `c32 vs S12: +${gain.toFixed(0)}%`,
+          subColor: "#059669",
+          tipTitle: `${g.lbl} 高并发吞吐扩展`,
+          values: [g.s12, g.p12, g.p24, g.p32],
+          tipExtra: `c=32 峰值相对 Single c=12：+${gain.toFixed(1)}%`,
+        };
+      });
+      drawBars(document.getElementById("highConcChart"), items, [
+        { name: "Single TP8 (c=12)", color: "#8e94a0" },
+        { name: "PD (c=12)", color: "#93c5fd" },
+        { name: "PD Tuned (c=24)", color: "#3b82f6" },
+        { name: "PD Tuned (c=32)", color: "#1d4ed8" },
+      ], { w: 740, h: 290, left: 56, yLabel: "Output Throughput (tok/s)", unit: "tok/s", dec: 0, showVal: true });
+    }
+
+    // KV Transfer compact table
+    function renderKvTable() {
+      const picks = ["input-512-c12", "input-4096-c12", "input-32768-c12", "input-131072-c12", "input-250000-c6", "shared-c1", "shared-c6", "shared-c12"];
+      const kvMap = Object.fromEntries(REPORT_DATA.kv.map(x => [x.case, x]));
+      document.getElementById("kvTableBody").innerHTML = picks.map(c => {
+        const k = kvMap[c];
+        return `<tr>
+          <td class="mono">${k.case}</td>
+          <td class="num">${fmtNum(k.latency_ms, 1)}</td>
+          <td class="num">${fmtNum(k.speed_gb_s, 1)}</td>
+          <td class="num">${fmtNum(k.s_cache_hit, 1)}% / ${fmtNum(k.p_cache_hit, 1)}%</td>
+        </tr>`;
+      }).join("");
+    }
+
+    // Full 35-Case Appendix Table
+    let curGrp = "all", curSort = { key: null, dir: 1 };
+    function fmtDeltaSpan(s, p, higherBetter) {
+      const d = pctDelta(s, p);
+      if (d === null) return "";
+      const good = higherBetter ? d >= 2 : d <= -2;
+      const bad = higherBetter ? d <= -2 : d >= 2;
+      const cls = good ? "delta-pos" : (bad ? "delta-neg" : "delta-neu");
+      return ` <span class="${cls}">(${d > 0 ? "+" : ""}${d.toFixed(0)}%)</span>`;
+    }
+    function renderFullTable() {
+      const q = document.getElementById("tableSearch").value.trim().toLowerCase();
+      let rows = REPORT_DATA.cases.filter(c => {
+        if (curGrp === "short_reg" && !["short", "regular"].includes(c.group)) return false;
+        if (curGrp === "long" && c.group !== "long") return false;
+        if (curGrp === "extreme" && c.group !== "extreme") return false;
+        if (curGrp === "dp" && !["decode", "prefill"].includes(c.group)) return false;
+        if (curGrp === "shared" && c.group !== "shared") return false;
+        if (curGrp === "mixed" && c.group !== "mixed") return false;
+        if (q && !c.case.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (curSort.key) {
+        const k = curSort.key;
+        rows = [...rows].sort((a, b) => k === "case"
+          ? a.case.localeCompare(b.case) * curSort.dir
+          : ((a.p[k] ?? -1) - (b.p[k] ?? -1)) * curSort.dir);
+      }
+      document.getElementById("fullTableBody").innerHTML = rows.map(c => `<tr>
+        <td class="mono">${c.case}</td>
+        <td class="num">${fmtNum(c.s.out_tps, 1)} → <strong>${fmtNum(c.p.out_tps, 1)}</strong>${fmtDeltaSpan(c.s.out_tps, c.p.out_tps, true)}</td>
+        <td class="num">${fmtNum(c.s.ttft_p50, 0)} → <strong>${fmtNum(c.p.ttft_p50, 0)}</strong></td>
+        <td class="num">${fmtNum(c.s.tpot_p50, 2)} → <strong>${fmtNum(c.p.tpot_p50, 2)}</strong>${fmtDeltaSpan(c.s.tpot_p50, c.p.tpot_p50, false)}</td>
+        <td class="num">${fmtNum(c.s.itl_p99, 1)} → <strong>${fmtNum(c.p.itl_p99, 1)}</strong></td>
+        <td class="num">${fmtNum(c.s.e2e_p50, 0)} → <strong>${fmtNum(c.p.e2e_p50, 0)}</strong></td>
+        <td class="num">${fmtNum(c.s.e2e_p99, 0)} → <strong>${fmtNum(c.p.e2e_p99, 0)}</strong>${fmtDeltaSpan(c.s.e2e_p99, c.p.e2e_p99, false)}</td>
+      </tr>`).join("");
+    }
+
+    // Bind controls
+    function bindGroup(id, attr, cb) {
+      const el = document.getElementById(id);
+      el.querySelectorAll("button[data-" + attr + "]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          el.querySelectorAll("button[data-" + attr + "]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          cb(btn.dataset[attr]);
+        });
+      });
+    }
+    bindGroup("heroChartTabs", "hero", v => { curHero = v; renderHeroChart(); });
+    bindGroup("scaleMetricTabs", "sm", v => { curSM = v; renderScalingChart(); });
+    bindGroup("scaleConcTabs", "sc", v => { curSC = v; renderScalingChart(); });
+    document.getElementById("logToggleBtn").addEventListener("click", e => {
+      curLog = !curLog;
+      e.currentTarget.classList.toggle("active", curLog);
+      renderScalingChart();
+    });
+    bindGroup("hmMetricTabs", "hm", v => { curHM = v; renderHeatmap(); });
+    bindGroup("mixedTabs", "mx", v => { curMX = v; renderMixedCharts(); });
+    bindGroup("gpuTabs", "gm", v => { curGM = v; renderGpuChart(); });
+    bindGroup("groupFilter", "grp", v => { curGrp = v; renderFullTable(); });
+    document.getElementById("tableSearch").addEventListener("input", renderFullTable);
+    document.querySelectorAll("#fullTable thead th.sortable").forEach(th => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        curSort = (curSort.key === k) ? { key: k, dir: -curSort.dir } : { key: k, dir: -1 };
+        renderFullTable();
+      });
+    });
+
+    // Initial render
+    renderHeroChart();
+    renderScalingChart();
+    renderHeatmap();
+    renderMixedCharts();
+    renderGpuChart();
+    renderTunedSection();
+    renderKvTable();
+    renderFullTable();
+
+    // Subtle inline glossary tooltips on technical acronyms
+    const GLOSSARY = {
+      TTFT: ["TTFT", "Time To First Token：排队 + Prefill + KV 传输至首个输出 token 的延迟。"],
+      TPOT: ["TPOT", "Time Per Output Token：Decode 阶段平均每输出 1 个 token 的耗时（ms/tok）。"],
+      ITL:  ["ITL", "Inter-Token Latency：相邻两个输出 token 间的实际间隔；ITL P99 反映流式抖动。"],
+      E2E:  ["E2E", "End-to-End Latency：单请求完整耗时（TTFT + Decode）。"],
+      RPS:  ["RPS", "Requests Per Second：每秒到达率（开放式压测）或完成吞吐。"],
+      P50:  ["P50", "50th percentile（中位数）。"],
+      P95:  ["P95", "95th percentile（95 分位长尾）。"],
+      P99:  ["P99", "99th percentile（99 分位长尾）。"],
+      Mooncake: ["Mooncake", "KV Cache Transfer Engine，本机启用 INTRA_NODE_NVLINK 走 NV18 NVLink 直传。"],
+      DSPARK: ["DSPARK", "DeepSeek-V4 内置投机解码（block_size=5）。"],
+      RadixCache: ["RadixCache", "SGLang RadixAttention 前缀树 KV 缓存复用机制。"],
+    };
+    const termRegex = /\b(TTFT|TPOT|ITL|E2E|RPS|P50|P95|P99|Mooncake|DSPARK|RadixCache)\b/g;
+    function annotateTerms(rootNode) {
+      const skipTags = new Set(["CODE", "PRE", "A", "SVG", "BUTTON", "INPUT", "ABBR", "SCRIPT", "STYLE", "SUMMARY"]);
+      const walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !termRegex.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+          termRegex.lastIndex = 0;
+          let p = node.parentNode;
+          while (p && p !== rootNode) {
+            if (skipTags.has(p.nodeName) || p.id === "glossaryBox") return NodeFilter.FILTER_REJECT;
+            p = p.parentNode;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(node => {
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        const text = node.nodeValue;
+        text.replace(termRegex, (match, term, offset) => {
+          if (offset > last) frag.appendChild(document.createTextNode(text.slice(last, offset)));
+          const abbr = document.createElement("abbr");
+          abbr.className = "term";
+          abbr.tabIndex = 0;
+          abbr.dataset.term = term;
+          abbr.textContent = match;
+          frag.appendChild(abbr);
+          last = offset + match.length;
+          return match;
+        });
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        node.parentNode.replaceChild(frag, node);
+      });
+    }
+    annotateTerms(document.querySelector(".post-prose"));
+    document.querySelector(".post-prose").addEventListener("mouseover", evt => {
+      const el = evt.target.closest("abbr.term");
+      if (!el) return;
+      const g = GLOSSARY[el.dataset.term];
+      if (g) showTip(evt, `<div class="chart-tip-hdr">${g[0]}</div><div>${g[1]}</div>`);
+    });
+    document.querySelector(".post-prose").addEventListener("mousemove", evt => {
+      if (evt.target.closest("abbr.term")) moveTip(evt);
+    });
+    document.querySelector(".post-prose").addEventListener("mouseout", evt => {
+      if (evt.target.closest("abbr.term")) hideTip();
+    });
+  </script>
+</body>
+</html>

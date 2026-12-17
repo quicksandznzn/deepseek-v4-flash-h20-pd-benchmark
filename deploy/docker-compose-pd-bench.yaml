@@ -1,0 +1,206 @@
+name: deepseek-v4-flash-0731-pd
+
+x-common: &common
+  image: ${SGLANG_PD_IMAGE:-lmsysorg/sglang:latest}
+  network_mode: host
+  ipc: host
+  restart: "no"
+  volumes:
+    - ${MODELS_DIR:-/path/to/models}:/root/.cache/modelscope
+    - ${HF_CACHE_DIR:-/path/to/huggingface}:/root/.cache/huggingface
+  ulimits:
+    memlock: -1
+    stack: 67108864
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+x-worker-env: &worker-env
+  SGLANG_USE_MODELSCOPE: "true"
+  HF_ENDPOINT: https://hf-mirror.com
+  SGLANG_HOST_IP: "127.0.0.1"
+  SGLANG_MOONCAKE_CUSTOM_MEM_POOL: INTRA_NODE_NVLINK
+  MC_INTRA_NVLINK: "true"
+  MC_INTRANODE_NVLINK: "true"
+  SGLANG_SET_CPU_AFFINITY: "1"
+  SGLANG_JIT_DEEPGEMM_FAST_WARMUP: "1"
+  SGLANG_DISAGGREGATION_ALL_CP_RANKS_TRANSFER: "1"
+
+services:
+  prefill:
+    <<: *common
+    container_name: deepseek-v4-flash-0731-prefill
+    cap_add:
+      - SYS_NICE
+    environment:
+      <<: *worker-env
+      CUDA_VISIBLE_DEVICES: "0,1,2,3"
+    entrypoint: ["sglang", "serve"]
+    command:
+      - --model-path
+      - /root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731
+      - --served-model-name
+      - DeepSeek-V4-Flash-0731
+      - --host
+      - "127.0.0.1"
+      - --port
+      - "9091"
+      - --trust-remote-code
+      - --attention-backend
+      - dsv4
+      - --tp
+      - "4"
+      - --ep-size
+      - "1"
+      - --moe-runner-backend
+      - marlin
+      - --moe-a2a-backend
+      - none
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-dspark-block-size
+      - "5"
+      - --tool-call-parser
+      - deepseekv4
+      - --reasoning-parser
+      - deepseek-v4
+      - --enable-cache-report
+      - --enable-metrics
+      - --context-length
+      - "262144"
+      - --max-running-requests
+      - "32"
+      - --chunked-prefill-size
+      - "16384"
+      - --max-prefill-tokens
+      - "16384"
+      - --enable-prefill-cp
+      - --cp-strategy
+      - interleave
+      - --disable-prefill-cuda-graph
+      - --swa-full-tokens-ratio
+      - "0.1"
+      - --mem-fraction-static
+      - "0.8"
+      - --tokenizer-worker-num
+      - "8"
+      - --detokenizer-worker-num
+      - "8"
+      - --disaggregation-mode
+      - prefill
+      - --disaggregation-transfer-backend
+      - mooncake
+      - --disaggregation-bootstrap-port
+      - "8998"
+      - --watchdog-timeout
+      - "1800"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 120
+      start_period: 60s
+
+  decode:
+    <<: *common
+    container_name: deepseek-v4-flash-0731-decode
+    cap_add:
+      - SYS_NICE
+    environment:
+      <<: *worker-env
+      CUDA_VISIBLE_DEVICES: "4,5,6,7"
+    entrypoint: ["sglang", "serve"]
+    command:
+      - --model-path
+      - /root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731
+      - --served-model-name
+      - DeepSeek-V4-Flash-0731
+      - --host
+      - "127.0.0.1"
+      - --port
+      - "9092"
+      - --trust-remote-code
+      - --attention-backend
+      - dsv4
+      - --tp
+      - "4"
+      - --attn-dp-size
+      - "4"
+      - --enable-dp-lm-head
+      - --ep-size
+      - "1"
+      - --moe-runner-backend
+      - marlin
+      - --moe-a2a-backend
+      - none
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-dspark-block-size
+      - "5"
+      - --tool-call-parser
+      - deepseekv4
+      - --reasoning-parser
+      - deepseek-v4
+      - --enable-cache-report
+      - --enable-metrics
+      - --context-length
+      - "262144"
+      - --mem-fraction-static
+      - "0.85"
+      - --max-running-requests
+      - "32"
+      - --tokenizer-worker-num
+      - "8"
+      - --detokenizer-worker-num
+      - "8"
+      - --disaggregation-mode
+      - decode
+      - --disaggregation-transfer-backend
+      - mooncake
+      - --watchdog-timeout
+      - "1800"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9092/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 120
+      start_period: 60s
+
+  router:
+    <<: *common
+    container_name: deepseek-v4-flash-0731-router
+    restart: on-failure
+    depends_on:
+      prefill:
+        condition: service_healthy
+      decode:
+        condition: service_healthy
+    entrypoint: ["sgl-router"]
+    command:
+      - --model-id
+      - DeepSeek-V4-Flash-0731
+      - --no-tokenizer
+      - --worker-urls
+      - http://127.0.0.1:9091
+      - http://127.0.0.1:9092
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8501"
+      - --policy
+      - round_robin
+      - --decode-policy
+      - power_of_two
+      - --disable-circuit-breaker
+      - --request-timeout-secs
+      - "1800"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8501/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s

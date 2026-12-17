@@ -1,0 +1,42 @@
+services:
+  sglang-deepseek-v4-flash:
+    image: lmsysorg/sglang:latest
+    container_name: sglang-deepseek-v4-flash-0731-server
+    volumes:
+      - ${MODELS_DIR:-/path/to/models}:/root/.cache/modelscope
+    restart: always
+    ports:
+      - "8501:8501"
+    environment:
+      SGLANG_USE_MODELSCOPE: true
+      HF_ENDPOINT: https://hf-mirror.com
+    entrypoint: python3 -m sglang.launch_server
+    command: --model-path deepseek-ai/DeepSeek-V4-Flash-0731
+      --host 0.0.0.0
+      --port 8501
+      --served-model-name DeepSeek-V4-Flash-0731
+      --tp-size 8
+      --trust-remote-code
+      --enable-metrics
+      --context-length 262144
+      --max-prefill-tokens 16384
+      --chunked-prefill-size 8192
+      --max-running-requests 12
+      --mem-fraction-static 0.88
+      --moe-runner-backend marlin
+      --speculative-algorithm DSPARK
+      --tool-call-parser deepseekv4
+      --reasoning-parser deepseek-v4
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    ipc: host
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:8501/health || exit 1" ]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [ gpu ]

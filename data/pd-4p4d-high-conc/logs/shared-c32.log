@@ -1,0 +1,74 @@
+# CMD: docker exec deepseek-v4-flash-0731-router python3 -m sglang.benchmark.serving --backend sglang --host 127.0.0.1 --port 8501 --model DeepSeek-V4-Flash-0731 --tokenizer /root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731 --dataset-name generated-shared-prefix --num-prompts 64 --request-rate inf --warmup-requests 1 --seed 1068528067 --flush-cache --output-file /tmp/bench-0731-glsv6zqh-shared-c32.jsonl --output-details --max-concurrency 32 --gsp-num-groups 1 --gsp-prompts-per-group 64 --gsp-system-prompt-len 28672 --gsp-question-len 4096 --gsp-output-len 512
+benchmark_args=Namespace(backend='sglang', base_url=None, host='127.0.0.1', port=8501, ready_check_timeout_sec=60, dataset_name='generated-shared-prefix', dataset_path='', dataset_offset=0, agentic_max_turns=None, speed_bench_category=None, speed_bench_output_len=512, model='DeepSeek-V4-Flash-0731', served_model_name=None, tokenizer='/root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731', num_prompts=64, sharegpt_output_len=None, sharegpt_context_len=None, random_input_len=1024, random_output_len=1024, random_range_ratio=0.0, image_count=1, image_resolution='1080p', random_image_count=False, image_format='jpeg', image_content='random', request_rate=inf, use_trace_timestamps=False, max_concurrency=32, output_file='/tmp/bench-0731-glsv6zqh-shared-c32.jsonl', output_details=True, goodput=None, print_requests=False, disable_tqdm=False, disable_stream=False, return_logprob=False, top_logprobs_num=0, token_ids_logprob=None, logprob_start_len=-1, return_routed_experts=False, cache_report=False, seed=1068528067, disable_ignore_eos=False, temperature=0.0, top_p=1.0, extra_request_body=None, apply_chat_template=False, profile=False, admin_api_key=None, plot_throughput=False, profile_activities=['CPU', 'GPU'], profile_start_step=None, profile_steps=None, profile_num_steps=None, profile_by_stage=False, profile_stages=None, profile_output_dir=None, profile_prefix=None, lora_name=None, lora_request_distribution='uniform', lora_zipf_alpha=1.5, prompt_suffix='', pd_separated=False, profile_prefill_url=None, profile_decode_url=None, flush_cache=True, flush_cache_timeout=60.0, warmup_requests=1, tokenize_prompt=False, gsp_num_groups=1, gsp_prompts_per_group=64, gsp_system_prompt_len=28672, gsp_question_len=4096, gsp_output_len=512, gsp_range_ratio=1.0, gsp_fast_prepare=False, gsp_send_routing_key=False, gsp_num_turns=1, gsp_ordered=False, gsp_group_distribution='uniform', gsp_zipf_alpha=None, mooncake_slowdown_factor=1.0, mooncake_num_rounds=1, mooncake_workload='conversation', fake_prefill=False, tag=None, header=None, rust_client=False, rust_worker_threads=None)
+Waiting up to 60s for http://127.0.0.1:8501/v1/models to become ready...
+Server ready in 0.0s.
+Namespace(backend='sglang', base_url=None, host='127.0.0.1', port=8501, ready_check_timeout_sec=60, dataset_name='generated-shared-prefix', dataset_path='', dataset_offset=0, agentic_max_turns=None, speed_bench_category=None, speed_bench_output_len=512, model='DeepSeek-V4-Flash-0731', served_model_name=None, tokenizer='/root/.cache/modelscope/hub/models/deepseek-ai/DeepSeek-V4-Flash-0731', num_prompts=64, sharegpt_output_len=None, sharegpt_context_len=None, random_input_len=1024, random_output_len=1024, random_range_ratio=0.0, image_count=1, image_resolution='1080p', random_image_count=False, image_format='jpeg', image_content='random', request_rate=inf, use_trace_timestamps=False, max_concurrency=32, output_file='/tmp/bench-0731-glsv6zqh-shared-c32.jsonl', output_details=True, goodput=None, print_requests=False, disable_tqdm=False, disable_stream=False, return_logprob=False, top_logprobs_num=0, token_ids_logprob=None, logprob_start_len=-1, return_routed_experts=False, cache_report=False, seed=1068528067, disable_ignore_eos=False, temperature=0.0, top_p=1.0, extra_request_body=None, apply_chat_template=False, profile=False, admin_api_key=None, plot_throughput=False, profile_activities=['CPU', 'GPU'], profile_start_step=None, profile_steps=None, profile_num_steps=None, profile_by_stage=False, profile_stages=None, profile_output_dir=None, profile_prefix=None, lora_name=None, lora_request_distribution='uniform', lora_zipf_alpha=1.5, prompt_suffix='', pd_separated=False, profile_prefill_url=None, profile_decode_url=None, flush_cache=True, flush_cache_timeout=60.0, warmup_requests=1, tokenize_prompt=False, gsp_num_groups=1, gsp_prompts_per_group=64, gsp_system_prompt_len=28672, gsp_question_len=4096, gsp_output_len=512, gsp_range_ratio=1.0, gsp_fast_prepare=False, gsp_send_routing_key=False, gsp_num_turns=1, gsp_ordered=False, gsp_group_distribution='uniform', gsp_zipf_alpha=None, mooncake_slowdown_factor=1.0, mooncake_num_rounds=1, mooncake_workload='conversation', fake_prefill=False, tag=None, header=None, rust_client=False, rust_worker_threads=None)
+
+
+WARNING It is recommended to use the `Chat` or `Instruct` model for benchmarking.
+Because when the tokenizer counts the output tokens, if there is gibberish, it might count incorrectly.
+
+
+Generating new input data... (num_groups=1, 64, system_prompt_len=28672, question_len=4096, output_len=512, range_ratio=1.0, num_turns=1, group_distribution='uniform', zipf_alpha=None)
+Generating shared-prefix prompts:   0%|          | 0/64 [00:00<?, ?it/s]Generating shared-prefix prompts:   2%|▏         | 1/64 [00:00<00:06,  9.24it/s]Generating shared-prefix prompts:   5%|▍         | 3/64 [00:00<00:05, 10.45it/s]Generating shared-prefix prompts:   8%|▊         | 5/64 [00:00<00:05, 10.76it/s]Generating shared-prefix prompts:  11%|█         | 7/64 [00:00<00:05, 10.90it/s]Generating shared-prefix prompts:  14%|█▍        | 9/64 [00:00<00:05, 10.98it/s]Generating shared-prefix prompts:  17%|█▋        | 11/64 [00:01<00:04, 11.00it/s]Generating shared-prefix prompts:  20%|██        | 13/64 [00:01<00:04, 11.00it/s]Generating shared-prefix prompts:  23%|██▎       | 15/64 [00:01<00:04, 11.01it/s]Generating shared-prefix prompts:  27%|██▋       | 17/64 [00:01<00:04, 11.02it/s]Generating shared-prefix prompts:  30%|██▉       | 19/64 [00:01<00:04, 11.05it/s]Generating shared-prefix prompts:  33%|███▎      | 21/64 [00:01<00:03, 11.05it/s]Generating shared-prefix prompts:  36%|███▌      | 23/64 [00:02<00:03, 11.07it/s]Generating shared-prefix prompts:  39%|███▉      | 25/64 [00:02<00:03, 11.07it/s]Generating shared-prefix prompts:  42%|████▏     | 27/64 [00:02<00:03, 11.08it/s]Generating shared-prefix prompts:  45%|████▌     | 29/64 [00:02<00:03, 11.06it/s]Generating shared-prefix prompts:  48%|████▊     | 31/64 [00:02<00:02, 11.06it/s]Generating shared-prefix prompts:  52%|█████▏    | 33/64 [00:03<00:02, 11.09it/s]Generating shared-prefix prompts:  55%|█████▍    | 35/64 [00:03<00:02, 11.08it/s]Generating shared-prefix prompts:  58%|█████▊    | 37/64 [00:03<00:02, 11.08it/s]Generating shared-prefix prompts:  61%|██████    | 39/64 [00:03<00:02, 11.06it/s]Generating shared-prefix prompts:  64%|██████▍   | 41/64 [00:03<00:02, 11.06it/s]Generating shared-prefix prompts:  67%|██████▋   | 43/64 [00:03<00:01, 11.06it/s]Generating shared-prefix prompts:  70%|███████   | 45/64 [00:04<00:01, 11.08it/s]Generating shared-prefix prompts:  73%|███████▎  | 47/64 [00:04<00:01, 11.09it/s]Generating shared-prefix prompts:  77%|███████▋  | 49/64 [00:04<00:01, 11.11it/s]Generating shared-prefix prompts:  80%|███████▉  | 51/64 [00:04<00:01, 11.12it/s]Generating shared-prefix prompts:  83%|████████▎ | 53/64 [00:04<00:00, 11.12it/s]Generating shared-prefix prompts:  86%|████████▌ | 55/64 [00:04<00:00, 11.12it/s]Generating shared-prefix prompts:  89%|████████▉ | 57/64 [00:05<00:00, 11.12it/s]Generating shared-prefix prompts:  92%|█████████▏| 59/64 [00:05<00:00, 11.13it/s]Generating shared-prefix prompts:  95%|█████████▌| 61/64 [00:05<00:00, 11.13it/s]Generating shared-prefix prompts:  98%|█████████▊| 63/64 [00:05<00:00, 11.14it/s]Generating shared-prefix prompts: 100%|██████████| 64/64 [00:05<00:00, 11.05it/s]
+
+Generated shared prefix dataset statistics:
+Number of groups: 1
+Prompts per group: 64
+Number of turns: 1
+Group distribution: uniform
+Total prompts: 64
+Total input tokens: 2142518
+Total output tokens: 32768
+Average system prompt length: 29287.0 tokens
+Average question length: 4188.8 tokens
+
+Caching generated input data to /root/.cache/sglang/benchmark/gen_shared_prefix_1068528067_1_64_28672_4096_512_TokenizersBackend.pkl
+Starting warmup with 1 sequences...
+Warmup completed with 1 sequences. Starting main benchmark run...
+  0%|          | 0/64 [00:00<?, ?it/s]  2%|▏         | 1/64 [00:06<07:18,  6.97s/it]  3%|▎         | 2/64 [00:08<04:02,  3.92s/it]  8%|▊         | 5/64 [00:08<01:07,  1.14s/it] 11%|█         | 7/64 [00:10<00:54,  1.05it/s] 16%|█▌        | 10/64 [00:11<00:37,  1.44it/s] 20%|██        | 13/64 [00:12<00:30,  1.70it/s] 25%|██▌       | 16/64 [00:12<00:19,  2.52it/s] 27%|██▋       | 17/64 [00:13<00:23,  2.01it/s] 31%|███▏      | 20/64 [00:14<00:14,  3.00it/s] 33%|███▎      | 21/64 [00:15<00:20,  2.13it/s] 36%|███▌      | 23/64 [00:15<00:14,  2.93it/s] 39%|███▉      | 25/64 [00:16<00:16,  2.34it/s] 45%|████▌     | 29/64 [00:17<00:12,  2.80it/s] 48%|████▊     | 31/64 [00:18<00:09,  3.30it/s] 50%|█████     | 32/64 [00:19<00:12,  2.50it/s] 56%|█████▋    | 36/64 [00:20<00:10,  2.65it/s] 61%|██████    | 39/64 [00:20<00:06,  3.76it/s] 64%|██████▍   | 41/64 [00:21<00:08,  2.87it/s] 67%|██████▋   | 43/64 [00:22<00:06,  3.28it/s] 69%|██████▉   | 44/64 [00:23<00:07,  2.58it/s] 73%|███████▎  | 47/64 [00:24<00:06,  2.56it/s] 80%|███████▉  | 51/64 [00:25<00:04,  2.72it/s] 86%|████████▌ | 55/64 [00:27<00:03,  2.60it/s] 92%|█████████▏| 59/64 [00:28<00:01,  3.09it/s] 97%|█████████▋| 62/64 [00:28<00:00,  3.99it/s]100%|██████████| 64/64 [00:28<00:00,  2.27it/s]
+
+============ Serving Benchmark Result ============
+Backend:                                 sglang    
+Traffic request rate:                    inf       
+Max request concurrency:                 32        
+Successful requests:                     64        
+Benchmark duration (s):                  28.28     
+Total input tokens:                      2142518   
+Total input text tokens:                 2142518   
+Total generated tokens:                  32768     
+Total generated tokens (retokenized):    32768     
+Request throughput (req/s):              2.26      
+Input token throughput (tok/s):          75760.27  
+Output token throughput (tok/s):         1158.69   
+Peak output token throughput (tok/s):    2045.00   
+Peak concurrent requests:                36        
+Total token throughput (tok/s):          76918.96  
+Concurrency:                             27.20     
+Accept length:                           5.59      
+----------------End-to-End Latency----------------
+Mean E2E Latency (ms):                   12019.02  
+Median E2E Latency (ms):                 11384.27  
+P90 E2E Latency (ms):                    16429.88  
+P95 E2E Latency (ms):                    17405.06  
+P99 E2E Latency (ms):                    18165.25  
+---------------Time to First Token----------------
+Mean TTFT (ms):                          10078.18  
+Median TTFT (ms):                        9536.56   
+P90 TTFT (ms):                           14344.67  
+P95 TTFT (ms):                           15502.35  
+P99 TTFT (ms):                           16156.43  
+-----Time per Output Token (excl. 1st token)------
+Mean TPOT (ms):                          3.80      
+Median TPOT (ms):                        3.87      
+P90 TPOT (ms):                           4.22      
+P95 TPOT (ms):                           4.39      
+P99 TPOT (ms):                           4.45      
+---------------Inter-Token Latency----------------
+Mean ITL (ms):                           3.78      
+Median ITL (ms):                         3.62      
+P90 ITL (ms):                            4.64      
+P95 ITL (ms):                            6.66      
+P99 ITL (ms):                            21.24     
+Max ITL (ms):                            52.57     
+==================================================
