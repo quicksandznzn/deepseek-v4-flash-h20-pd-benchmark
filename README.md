@@ -2,7 +2,7 @@
 
 End-to-end serving benchmark comparing **Single-Service TP8** vs. **Prefill-Decode (PD) Disaggregation (4P+4D with Mooncake Intra-Node NVLink + `sgl-router`)** for **`DeepSeek-V4-Flash-0731`** on a single **8 × NVIDIA H20 (95.6 GiB, NV18 NVSwitch)** node running **SGLang 1.0.0**.
 
-> **Interactive Report:** Open [`index.html`](./index.html) directly in any browser (zero external CDN dependencies), or enable **GitHub Pages** on this repository to share it as a live interactive web page.
+> **Interactive Report:** [View Live Benchmark Report (GitHub Pages)](https://quicksandznzn.github.io/deepseek-v4-flash-h20-pd-benchmark/) — or open [`index.html`](./index.html) directly in any browser (zero external CDN dependencies).
 
 ---
 
